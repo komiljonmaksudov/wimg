@@ -296,6 +296,7 @@ internal let translations: [String: String] = [
     "%d Zeilen konnte wimg nicht lesen.": "wimg couldn't read %d rows.",
     "%s · Schritt %d von %d": "%s · step %d of %d",
     "Schritt %d von %d": "Step %d of %d",
+    "Nach Vorgemerkten: %s": "After pending: %s",
     "Weitersagen": "Spread the word",
     "wimg empfehlen": "Recommend wimg",
     "Den Link mit jemandem teilen": "Share the link with someone",

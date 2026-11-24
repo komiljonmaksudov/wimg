@@ -374,6 +374,16 @@ fun TransactionsScreen(selectedAccount: String?, navController: NavController? =
                     // tag pills of board 36/07 looked heavy on the phone).
                     val line = parts + (if (filterActive) tags else emptyList())
                     Text(line.joinToString(" · "), style = WimgType.desc, color = c.bandSub, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    // The bank's balance after the pending ("vorgemerkt") bookings: money that
+                    // is as good as gone. Only beside the real balance; sums still leave
+                    // pending bookings out (decisions.md).
+                    if (anchored && pending.isNotEmpty()) {
+                        Text(
+                            L("Nach Vorgemerkten: %s", amountText(balance!! + pending.sumOf { it.amount }, showPlus = false)),
+                            style = WimgType.desc, color = Color.White.copy(alpha = 0.85f), maxLines = 1,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
             }
         },

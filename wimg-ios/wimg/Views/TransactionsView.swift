@@ -269,6 +269,12 @@ struct TransactionsView: View {
                color: .white, showPlus: !anchored, rolls: true)
             .padding(.top, 2)
         Text(countLine).wimgStyle(WimgType.desc).foregroundStyle(Wimg.bandSub).padding(.top, 4)
+        // The bank's balance after the pending ("vorgemerkt") bookings (as Android).
+        // Only beside the real balance; sums still leave pending bookings out.
+        if anchored, let b = balance, !shownPending.isEmpty {
+            Text(L("Nach Vorgemerkten: %s", amountText(b + shownPending.reduce(0) { $0 + $1.amount }, showPlus: false)))
+                .wimgStyle(WimgType.desc).foregroundStyle(.white.opacity(0.85)).lineLimit(1).padding(.top, 2)
+        }
     }
 
     // MARK: Sheet

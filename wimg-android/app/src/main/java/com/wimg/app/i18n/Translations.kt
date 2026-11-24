@@ -302,6 +302,7 @@ private val translations: Map<String, String> = mapOf(
     "%d Zeilen konnte wimg nicht lesen." to "wimg couldn't read %d rows.",
     "%s · Schritt %d von %d" to "%s · step %d of %d",
     "Schritt %d von %d" to "Step %d of %d",
+    "Nach Vorgemerkten: %s" to "After pending: %s",
     "Weitersagen" to "Spread the word",
     "wimg empfehlen" to "Recommend wimg",
     "Den Link mit jemandem teilen" to "Share the link with someone",
