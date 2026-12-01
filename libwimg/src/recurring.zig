@@ -58,7 +58,10 @@ const strip_suffixes = [_][]const u8{
 
 /// Normalize a transaction description to a merchant name.
 /// Returns the number of bytes written into out_buf.
-pub fn normalizeMerchant(desc: []const u8, out_buf: []u8) ?usize {
+pub fn normalizeMerchant(full: []const u8, out_buf: []u8) ?usize {
+    // Keys from the bank's text, not a name put in front of it (booking.name_sep):
+    // payments stored before and after names arrived keep one key.
+    const desc = booking.withoutName(full);
     if (desc.len == 0) return null;
 
     // Uppercase into temp buffer

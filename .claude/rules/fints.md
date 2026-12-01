@@ -151,6 +151,16 @@ Audience: engineers touching `libwimg/src/fints.zig`, `root.zig`, `mt940.zig`, `
 - Ids from the bank (system id from HISYN, dialog id from HNHBK) are random and can
   contain `+`; they arrive escaped (`?+`) and must be read and written escaped.
 
+## Payer and payee names (Comdirect CAMT, 2026-12-01)
+
+- Name in `RltdPties/Cdtr/Pty/Nm` (debit) or `RltdPties/Dbtr/Pty/Nm` (credit), upper
+  case, cut into 27-character pieces joined by a space. Payment services
+  (Klarna) appear as the name; the `Ustrd` then names the shop.
+- `camt.zig` puts the name in front as `NAME · text` (`booking.name_sep`) when the
+  text doesn't start with it, isn't a card payment and the name isn't Klarna. Ids
+  hash the text alone; recurring/salary keys skip the name (`booking.withoutName`).
+  MT940 (`?32`/`?33`) still drops the name when there is a purpose text.
+
 ## CAMT Fallback
 
 - `camt.zig` parser: Ntry extraction, multi-Ustrd concatenation, Amt Ccy parsing.

@@ -1,6 +1,7 @@
 const std = @import("std");
 const types = @import("types.zig");
 const parser = @import("parser.zig");
+const booking = @import("booking.zig");
 
 const Transaction = types.Transaction;
 const Date = types.Date;
@@ -170,7 +171,9 @@ fn parseEntry(entry: []const u8, account: []const u8, out_txn: *Transaction, pen
         clean[written] = b;
         written += 1;
     }
-    out_txn.description_len = @intCast(parser.toUtf8(&out_txn.description, clean[0..written]));
+    var named: [256]u8 = undefined;
+    const text = withPartyName(entry, is_debit, clean[0..written], &named);
+    out_txn.description_len = @intCast(parser.toUtf8(&out_txn.description, text));
 
     setCurrency(out_txn, amount.ccy);
     out_txn.category = .uncategorized;
@@ -178,6 +181,80 @@ fn parseEntry(entry: []const u8, account: []const u8, out_txn: *Transaction, pen
     // Hash the raw bytes, not the UTF-8 text (same rule as MT940).
     out_txn.id = parser.computeHash(out_txn.date, clean[0..written], out_txn.amount_cents, account);
     return true;
+}
+
+/// The payee (debit) or payer (credit) by name goes in front of the text,
+/// "NAME · text" (`booking.name_sep`), when the text alone doesn't say who it
+/// is: Comdirect sends the Arbeitsagentur's payment as "022L582871/39101/7002
+/// 26.11.26-…" with "BUNDESAGENTUR FÜR ARBEIT-SERVICE-HAUS" in RltdPties.
+/// Left out for card payments (the text names the shop, in nicer case), when the
+/// text already starts with the name, and for payment services in between
+/// (Klarna: "Purchase at Hetzner" says more than "KLARNA BANK AB"). The id is
+/// still hashed from the text alone, so earlier fetches keep their ids.
+fn withPartyName(entry: []const u8, is_debit: bool, text: []const u8, out: *[256]u8) []const u8 {
+    const rp = extractTagText(entry, "RltdPties") orelse return text;
+    const open = if (is_debit) "<Cdtr>" else "<Dbtr>";
+    const close = if (is_debit) "</Cdtr>" else "</Dbtr>";
+    const s = std.mem.indexOf(u8, rp, open) orelse return text;
+    const e = std.mem.indexOfPos(u8, rp, s, close) orelse return text;
+    const raw = extractTagText(rp[s..e], "Nm") orelse return text;
+    var nb: [160]u8 = undefined;
+    const name = cleanName(raw, &nb);
+    if (name.len == 0) return text;
+    if (std.mem.eql(u8, booking.kind(text), "Karte")) return text;
+    if (std.ascii.findIgnoreCase(name, "KLARNA") != null) return text;
+    const first = name[0 .. std.mem.indexOfScalar(u8, name, ' ') orelse name.len];
+    if (text.len >= first.len and std.ascii.eqlIgnoreCase(text[0..first.len], first)) return text;
+    const sep = booking.name_sep;
+    if (name.len + sep.len >= out.len) return text;
+    @memcpy(out[0..name.len], name);
+    @memcpy(out[name.len .. name.len + sep.len], sep);
+    const rest = @min(text.len, out.len - name.len - sep.len);
+    @memcpy(out[name.len + sep.len .. name.len + sep.len + rest], text[0..rest]);
+    return out[0 .. name.len + sep.len + rest];
+}
+
+/// XML entities decoded, whitespace runs made one space. Comdirect also cuts
+/// names into 27-character pieces joined by a space ("ARBEIT-SE RVICE-HAUS",
+/// "ET C IE"); its names are all upper case, so only an upper-case name loses a
+/// space found at character 27, 55, … (another bank's mixed-case name keeps it).
+fn cleanName(raw: []const u8, out: *[160]u8) []const u8 {
+    var dec: [160]u8 = undefined;
+    var n: usize = 0;
+    var i: usize = 0;
+    const entities = [_][2][]const u8{ .{ "&amp;", "&" }, .{ "&lt;", "<" }, .{ "&gt;", ">" }, .{ "&quot;", "\"" }, .{ "&apos;", "'" } };
+    outer: while (i < raw.len and n < dec.len) {
+        if (raw[i] == '&') for (entities) |ent| if (std.mem.startsWith(u8, raw[i..], ent[0])) {
+            dec[n] = ent[1][0];
+            n += 1;
+            i += ent[0].len;
+            continue :outer;
+        };
+        dec[n] = if (raw[i] < 0x20) ' ' else raw[i];
+        n += 1;
+        i += 1;
+    }
+    var upper = true;
+    for (dec[0..n]) |ch| if (std.ascii.isLower(ch)) {
+        upper = false;
+        break;
+    };
+    var w: usize = 0;
+    var chars: usize = 0; // characters (UTF-8 lead bytes) of the bank's text so far
+    for (dec[0..n]) |ch| {
+        const is_char = (ch & 0xC0) != 0x80;
+        defer if (is_char) {
+            chars += 1;
+        };
+        if (ch == ' ') {
+            if (upper and chars > 0 and chars % 28 == 27) continue; // the piece break
+            if (w == 0 or out[w - 1] == ' ') continue;
+        }
+        out[w] = ch;
+        w += 1;
+    }
+    while (w > 0 and out[w - 1] == ' ') w -= 1;
+    return out[0..w];
 }
 
 const AmountField = struct {
@@ -545,4 +622,46 @@ test "pending payment day in the German form (Sparkasse/Volksbank card text)" {
     try std.testing.expectEqual(@as(usize, 1), r.count);
     try std.testing.expectEqual(@as(u8, 14), out[0].date.day);
     try std.testing.expectEqual(@as(u8, 11), out[0].date.month);
+}
+
+fn camtEntry(comptime sign: []const u8, comptime amt: []const u8, comptime party: []const u8, comptime ustrd: []const u8) []const u8 {
+    const side = if (std.mem.eql(u8, sign, "DBIT")) "Cdtr" else "Dbtr";
+    return "<Document><BkToCstmrStmt><Stmt><Ntry><Amt Ccy=\"EUR\">" ++ amt ++ "</Amt><CdtDbtInd>" ++ sign ++ "</CdtDbtInd><BookgDt><Dt>2026-11-30</Dt></BookgDt>" ++
+        "<NtryDtls><TxDtls><RltdPties><" ++ side ++ "><Pty><Nm>" ++ party ++ "</Nm></Pty></" ++ side ++ "><" ++ side ++ "Acct><Id><IBAN>DE00</IBAN></Id></" ++ side ++ "Acct></RltdPties>" ++
+        "<RmtInf><Ustrd>" ++ ustrd ++ "</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry></Stmt></BkToCstmrStmt></Document>";
+}
+
+fn parseOne(xml: []const u8) !Transaction {
+    var txns: [1]Transaction = undefined;
+    const res = parseCamt(xml, "Comdirect", &txns);
+    try std.testing.expectEqual(@as(u32, 1), res.count);
+    return txns[0];
+}
+
+test "a reference-only text gets the payer's name in front, the id stays the text's" {
+    // Comdirect cuts names into 27-character pieces: "ARBEIT-SE RVICE-HAUS".
+    const t = try parseOne(camtEntry("CRDT", "265.35", "MUSTERAMT FÜR BEISPIEL-SERV ICE-HAUS", "012X345678/12345/6789 26.11.26-30.11.26"));
+    try std.testing.expectEqualStrings("MUSTERAMT FÜR BEISPIEL-SERVICE-HAUS · 012X345678/12345/6789 26.11.26-30.11.26", t.descriptionSlice());
+    try std.testing.expectEqualStrings("MUSTERAMT FÜR BEISPIEL-SERVICE-HAUS", booking.displayTitle(t.descriptionSlice()));
+    const plain = try parseOne("<Document><BkToCstmrStmt><Stmt><Ntry><Amt Ccy=\"EUR\">265.35</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2026-11-30</Dt></BookgDt><RmtInf><Ustrd>012X345678/12345/6789 26.11.26-30.11.26</Ustrd></RmtInf></Ntry></Stmt></BkToCstmrStmt></Document>");
+    try std.testing.expectEqualStrings(&plain.id, &t.id);
+}
+
+test "debits take the payee; piece breaks and entities are repaired" {
+    const t = try parseOne(camtEntry("DBIT", "21.99", "BEISPIEL KRANKENVERSICHERUNG  AG &amp; CO", "Kd.0000000000 Wir sagen Danke."));
+    try std.testing.expectEqualStrings("BEISPIEL KRANKENVERSICHERUNG AG & CO · Kd.0000000000 Wir sagen Danke.", t.descriptionSlice());
+}
+
+test "no name in front of card payments, matching texts or Klarna" {
+    const card = try parseOne(camtEntry("DBIT", "10.50", "MUSTERCAFE", "Mustercafe, Musterstadt  DE Karte Nr. 1234 56XX XXXX 7890 Kartenzahlung"));
+    try std.testing.expectEqualStrings("Mustercafe, Musterstadt  DE Karte Nr. 1234 56XX XXXX 7890 Kartenzahlung", card.descriptionSlice());
+    const same = try parseOne(camtEntry("DBIT", "29.33", "BEISPIEL VERSICHERUNG AG", "BEISPIEL Vers. AG Beitrag 12/2026"));
+    try std.testing.expectEqualStrings("BEISPIEL Vers. AG Beitrag 12/2026", same.descriptionSlice());
+    const klarna = try parseOne(camtEntry("DBIT", "10.11", "KLARNA BANK AB", "Purchase at Beispiel Hosting End-to-End-Ref.: 123"));
+    try std.testing.expectEqualStrings("Purchase at Beispiel Hosting", booking.displayTitle(klarna.descriptionSlice()));
+}
+
+test "a mixed-case name keeps its space at character 27" {
+    const t = try parseOne(camtEntry("CRDT", "50.00", "Stadtwerke Musterstadt Ost Energie GmbH", "123456/789"));
+    try std.testing.expectEqualStrings("Stadtwerke Musterstadt Ost Energie GmbH · 123456/789", t.descriptionSlice());
 }

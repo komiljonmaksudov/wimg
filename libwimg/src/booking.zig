@@ -84,6 +84,17 @@ fn stripTrailingTime(text: []const u8) []const u8 {
     return if (rest.len == 0) text else rest;
 }
 
+/// Between the payer's or payee's name and the bank's text, when the CAMT
+/// parser put the name in front ("BUNDESAGENTUR FÜR ARBEIT · 022L582871/…").
+pub const name_sep = " · ";
+
+/// The bank's text without a name the parser put in front. Recurring and
+/// salary keys come from this, so they stay what they were before names.
+pub fn withoutName(text: []const u8) []const u8 {
+    const i = std.mem.indexOf(u8, text, name_sep) orelse return text;
+    return if (i == 0) text else text[i + name_sep.len ..];
+}
+
 /// The description without its booking type, or the description itself.
 pub fn stripPrefix(text: []const u8) []const u8 {
     return if (match(text)) |m| m.rest else text;
@@ -91,7 +102,12 @@ pub fn stripPrefix(text: []const u8) []const u8 {
 
 /// Row title: the text after the booking type, trimmed. Never empty.
 pub fn displayTitle(text: []const u8) []const u8 {
-    const base = if (match(text)) |m| m.rest else std.mem.trim(u8, text, " ");
+    if (std.mem.indexOf(u8, text, name_sep)) |i| if (i > 0) return text[0..i];
+    var base = if (match(text)) |m| m.rest else std.mem.trim(u8, text, " ");
+    // The SEPA reference tail ("Purchase at Hetzner End-to-End-Ref.: …").
+    if (std.ascii.findIgnoreCase(base, " End-to-End-Ref")) |i| if (i > 0) {
+        base = std.mem.trimEnd(u8, base[0..i], " ");
+    };
     if (cardMerchant(base)) |name| return name;
     if (base.len == 0) return text;
     return stripTrailingTime(base);
@@ -152,4 +168,12 @@ test "pending card payments lose the payment time" {
     // A time without a date, or numbers that only look alike, stay.
     try std.testing.expectEqualStrings("Kurs um T10:00:00", displayTitle("Kurs um T10:00:00"));
     try std.testing.expectEqualStrings("Rechnung 2026-11-14", displayTitle("Rechnung 2026-11-14"));
+}
+
+test "a name in front is the title; the rest stays for keys" {
+    const d = "BUNDESAGENTUR FÜR ARBEIT-SERVICE-HAUS · 022L000000/00000/0000 26.11.26-30.11.26";
+    try std.testing.expectEqualStrings("BUNDESAGENTUR FÜR ARBEIT-SERVICE-HAUS", displayTitle(d));
+    try std.testing.expectEqualStrings("022L000000/00000/0000 26.11.26-30.11.26", withoutName(d));
+    try std.testing.expectEqualStrings("REWE", withoutName("REWE"));
+    try std.testing.expectEqualStrings("Purchase at Beispiel", displayTitle("Purchase at Beispiel End-to-End-Ref.: 123456"));
 }
