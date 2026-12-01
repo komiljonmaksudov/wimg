@@ -55,8 +55,14 @@ enum WidgetDataWriter {
         p.month = month
         p.available = summary.available
         p.expenses = spent
-        // Calendar: spent per day so far. Gehaltsmonat: what is left per remaining day.
-        p.perDay = period != nil ? (daysLeft > 0 ? summary.available / Double(daysLeft) : 0) : spent / Double(dayOfMonth)
+        let late = periods?.isSalary == true && (periods?.salary?.overdue_days ?? 0) > 0
+        // Calendar, or a late salary (the period has no end): spent per day so far.
+        // Gehaltsmonat: what is left per remaining day.
+        if late {
+            p.perDay = spent / Double(max(1, daysBetween(from, today, cal) + 1))
+        } else {
+            p.perDay = period != nil ? (daysLeft > 0 ? summary.available / Double(daysLeft) : 0) : spent / Double(dayOfMonth)
+        }
         p.daysLeft = max(0, daysLeft)
         p.periodDays = periodDays
         p.periodEnd = to

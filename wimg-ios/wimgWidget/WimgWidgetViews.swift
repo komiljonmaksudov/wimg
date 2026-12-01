@@ -81,6 +81,8 @@ private extension WidgetPayload {
     var daysText: String { daysLeft == 1 ? L("noch 1 Tag") : L("noch %d Tage", daysLeft) }
 
     var isCalendar: Bool { mode == "calendar" }
+    /// Calendar months and a late salary show spending per day (no days left to share out).
+    var spendView: Bool { isCalendar || overdueDay > 0 }
 
     /// The late-salary note replaces the days (board 26/06).
     var overdueText: String? { overdueDay > 0 ? L("Gehalt erwartet am %d., noch nicht da", overdueDay) : nil }
@@ -234,7 +236,7 @@ struct MonthWidgetView: View {
                 Text(d.overdueText ?? d.daysText).font(WimgFont.font(.inter, .regular, 13))
                     .ink(d.overdueText != nil ? Wimg.bandNeg : sub).lineLimit(2)
                 Spacer(minLength: 4)
-                Text(d.isCalendar ? L("%s Ausgaben", WMoney.text(-d.expenses, masked: masked))
+                Text(d.spendView ? L("%s Ausgaben", WMoney.text(-d.expenses, masked: masked))
                                   : L("%s pro Tag", WMoney.text(max(0, d.perDay), masked: masked)))
                     .font(WimgFont.font(.inter, .regular, 12)).ink(sub).lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -250,7 +252,7 @@ struct MonthWidgetView: View {
             (Text(L("Ausgaben") + " ").font(WimgFont.font(.inter, .regular, 13))
                 + Text(WMoney.text(-d.expenses, masked: masked)).font(WimgFont.font(.manrope, .bold, 14)))
             Spacer(minLength: 8)
-            (Text((d.isCalendar ? L("Ausgaben/Tag") : L("pro Tag")) + " ").font(WimgFont.font(.inter, .regular, 13))
+            (Text((d.spendView ? L("Ausgaben/Tag") : L("pro Tag")) + " ").font(WimgFont.font(.inter, .regular, 13))
                 + Text(WMoney.text(max(0, d.perDay), plus: false, masked: masked)).font(WimgFont.font(.manrope, .bold, 14)))
         }
         .ink(.white)
@@ -357,7 +359,7 @@ struct MonthWidgetView: View {
             Text(WMoney.whole(d.available, masked: masked))
                 .font(WimgFont.font(.manrope, .heavy, 22))
                 .widgetAccentable()
-            Text(d.isCalendar ? d.daysText
+            Text(d.spendView ? (d.overdueText ?? d.daysText)
                               : L("%s pro Tag", WMoney.whole(max(0, d.perDay), plus: false, masked: masked)) + " · " + L("%d Tage", d.daysLeft))
                 .font(WimgFont.font(.inter, .regular, 12))
                 .lineLimit(1)

@@ -146,6 +146,8 @@ class MonthWidget : GlanceAppWidget() {
         } else ""
         provideContent {
             val narrow = LocalSize.current.width < 220.dp
+            // Spending view: calendar months, and a late salary (no days left to share out).
+            val spendView = d.mode == "calendar" || d.overdueDay > 0
             Column(
                 GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(Dark).padding(if (narrow) 14.dp else 18.dp).clickable(open(context, null)),
             ) {
@@ -176,9 +178,9 @@ class MonthWidget : GlanceAppWidget() {
                 Image(ImageProvider(bar), contentDescription = null, contentScale = androidx.glance.layout.ContentScale.FillBounds, modifier = GlanceModifier.fillMaxWidth().height(6.dp))
                 Spacer(GlanceModifier.height(if (narrow) 8.dp else 10.dp))
                 if (narrow) {
-                    // One pair only; "Stand" doesn't fit. Calendar months have no
-                    // "per day left" (their perDay is spending per day): Expenses.
-                    if (d.mode != "calendar") {
+                    // One pair only; "Stand" doesn't fit. Calendar months and a late
+                    // salary have no "per day left" (perDay is spending per day): Expenses.
+                    if (!spendView) {
                         Text(t(context, "%s pro Tag").format(money(d.perDay.coerceAtLeast(0.0), masked, cents = false)), style = style(androidx.compose.ui.graphics.Color.White, 14.sp, bold = true), maxLines = 1)
                         Text(if (d.daysLeft == 1) t(context, "noch 1 Tag") else t(context, "noch %d Tage").format(d.daysLeft), style = style(DarkSub, 12.sp), maxLines = 1)
                     } else {
@@ -187,7 +189,7 @@ class MonthWidget : GlanceAppWidget() {
                     }
                     return@Column
                 }
-                if (d.mode != "calendar") Row(GlanceModifier.fillMaxWidth()) {
+                if (!spendView) Row(GlanceModifier.fillMaxWidth()) {
                     Column(GlanceModifier.defaultWeight()) {
                         Text(t(context, "Ausgaben"), style = style(DarkSub, 12.sp))
                         Text(money(-d.expenses, masked), style = style(androidx.compose.ui.graphics.Color.White, 15.sp, bold = true), maxLines = 1)
@@ -206,8 +208,11 @@ class MonthWidget : GlanceAppWidget() {
                         Text(money(d.perDay, masked), style = style(androidx.compose.ui.graphics.Color.White, 15.sp, bold = true), maxLines = 1)
                     }
                 }
-                Spacer(GlanceModifier.height(8.dp))
-                Text(stand, style = style(DarkSub, 11.sp))
+                // The late-salary line takes the room of "Stand" (both don't fit in 4×2).
+                if (d.overdueDay == 0) {
+                    Spacer(GlanceModifier.height(8.dp))
+                    Text(stand, style = style(DarkSub, 11.sp), maxLines = 1)
+                }
             }
         }
     }

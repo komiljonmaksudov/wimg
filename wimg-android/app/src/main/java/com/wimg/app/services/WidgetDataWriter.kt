@@ -38,12 +38,18 @@ object WidgetDataWriter {
 
         val todayTx = LibWimg.getTransactionsFiltered(null).filter { it.date == today && !it.isExcluded }
 
+        val overdueDay = periods?.salary?.takeIf { periods.isSalary && it.overdue_days > 0 }?.day ?: 0
         val data = WidgetData(
             month = month,
             available = summary.available,
             expenses = spent,
-            // Calendar: spent per day so far. Gehaltsmonat: what is left per remaining day.
-            perDay = if (period != null) (if (daysLeft > 0) summary.available / daysLeft else 0.0) else spent / cal.get(Calendar.DAY_OF_MONTH),
+            // Calendar, or a late salary (the period has no end): spent per day so far.
+            // Gehaltsmonat: what is left per remaining day.
+            perDay = when {
+                period != null && overdueDay > 0 -> spent / com.wimg.app.ui.components.PeriodLabels.daysIn(period)
+                period != null -> if (daysLeft > 0) summary.available / daysLeft else 0.0
+                else -> spent / cal.get(Calendar.DAY_OF_MONTH)
+            },
             categories = byCategory.map { it.id to abs(it.amount) },
             fixedOpen = open,
             nextMerchant = next?.displayName,
@@ -54,7 +60,7 @@ object WidgetDataWriter {
             mode = periods?.mode ?: "calendar",
             startDay = periods?.day ?: 1,
             daysLeft = daysLeft,
-            overdueDay = periods?.salary?.takeIf { periods.isSalary && it.overdue_days > 0 }?.day ?: 0,
+            overdueDay = overdueDay,
         )
         WidgetData.save(context, data)
         CoroutineScope(Dispatchers.IO).launch {
