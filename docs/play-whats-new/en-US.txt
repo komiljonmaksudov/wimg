@@ -1,4 +1,4 @@
-# 1.0.3
+# 1.0.4
 • Transactions show who paid or was paid, not a reference number
 • Transactions: your balance after pending bookings
 • When your salary is a week late, wimg asks whether your income changed

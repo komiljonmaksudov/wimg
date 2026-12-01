@@ -625,10 +625,13 @@ test "pending payment day in the German form (Sparkasse/Volksbank card text)" {
 }
 
 fn camtEntry(comptime sign: []const u8, comptime amt: []const u8, comptime party: []const u8, comptime ustrd: []const u8) []const u8 {
-    const side = if (std.mem.eql(u8, sign, "DBIT")) "Cdtr" else "Dbtr";
-    return "<Document><BkToCstmrStmt><Stmt><Ntry><Amt Ccy=\"EUR\">" ++ amt ++ "</Amt><CdtDbtInd>" ++ sign ++ "</CdtDbtInd><BookgDt><Dt>2026-11-30</Dt></BookgDt>" ++
+    // A comptime const lives in static memory; returning the bare `++` array
+    // would slice a stack temporary (garbage in ReleaseFast).
+    const side = comptime if (std.mem.eql(u8, sign, "DBIT")) "Cdtr" else "Dbtr";
+    const xml = comptime "<Document><BkToCstmrStmt><Stmt><Ntry><Amt Ccy=\"EUR\">" ++ amt ++ "</Amt><CdtDbtInd>" ++ sign ++ "</CdtDbtInd><BookgDt><Dt>2026-11-30</Dt></BookgDt>" ++
         "<NtryDtls><TxDtls><RltdPties><" ++ side ++ "><Pty><Nm>" ++ party ++ "</Nm></Pty></" ++ side ++ "><" ++ side ++ "Acct><Id><IBAN>DE00</IBAN></Id></" ++ side ++ "Acct></RltdPties>" ++
         "<RmtInf><Ustrd>" ++ ustrd ++ "</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry></Stmt></BkToCstmrStmt></Document>";
+    return xml;
 }
 
 fn parseOne(xml: []const u8) !Transaction {

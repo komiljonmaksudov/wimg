@@ -1,4 +1,4 @@
-# 1.0.3
+# 1.0.4
 • Umsätze zeigen, wer gezahlt hat oder bezahlt wurde, statt einer Referenznummer
 • Umsätze: Kontostand nach den vorgemerkten Umsätzen
 • Bleibt das Gehalt eine Woche aus, fragt wimg, ob sich dein Einkommen geändert hat
