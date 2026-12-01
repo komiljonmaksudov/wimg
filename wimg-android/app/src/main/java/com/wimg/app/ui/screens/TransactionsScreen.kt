@@ -380,7 +380,7 @@ fun TransactionsScreen(selectedAccount: String?, navController: NavController? =
                     if (anchored && pending.isNotEmpty()) {
                         Text(
                             L("Nach Vorgemerkten: %s", amountText(balance!! + pending.sumOf { it.amount }, showPlus = false)),
-                            style = WimgType.desc, color = Color.White.copy(alpha = 0.85f), maxLines = 1,
+                            style = WimgType.desc, color = c.bandSub, maxLines = 1,
                             modifier = Modifier.padding(top = 2.dp),
                         )
                     }

@@ -273,7 +273,7 @@ struct TransactionsView: View {
         // Only beside the real balance; sums still leave pending bookings out.
         if anchored, let b = balance, !shownPending.isEmpty {
             Text(L("Nach Vorgemerkten: %s", amountText(b + shownPending.reduce(0) { $0 + $1.amount }, showPlus: false)))
-                .wimgStyle(WimgType.desc).foregroundStyle(.white.opacity(0.85)).lineLimit(1).padding(.top, 2)
+                .wimgStyle(WimgType.desc).foregroundStyle(Wimg.bandSub).lineLimit(1).padding(.top, 2)
         }
     }
 
