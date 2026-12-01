@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.4 (2026-12-01)
+
+- test: CAMT test helper returns static XML, not a stack temporary (failed in ReleaseFast)
+
 ## v1.0.3 (2026-12-01)
 
 - docs: Play notes for 1.0.3
