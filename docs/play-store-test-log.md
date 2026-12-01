@@ -16,6 +16,21 @@ release notes that name the change.
 | 2026-11-17 | 0.9.11 (116) | First test build: demo month as a salary month, English throughout (dates, wording), first start without flicker, phone language, 2×2 widget, merchant names for card payments, price-rise notification, squirrel moments, back through places, bank login says it goes straight to the bank | Own pass before the test (developer's phone, emulator, English sweep) |
 | 2026-11-18 | 0.9.12 (117) | Statement files and Revolut import, category change moves the merchant's uncategorised bookings, calmer filter, bank search, rules fix | Tester feedback (Revolut, bank search) and own test |
 | 2026-11-18 | 0.9.13 | New search with the total, pages by name, filter by amount / recurring / hidden | Own design pass (briefs 19, 21) |
+| 2026-11-20 | 0.9.14 / 1.0.0 | Long first bank fetches no longer fail, bank texts sent as ISO-8859-1 (PINs and TAN media with special characters), CAMT asked first, privacy policy in English | Developer's own bank test |
+| 2026-11-24 | 1.0.2 | "wimg empfehlen" and "Bei Google Play bewerten" in Über wimg | Testers Community report |
+| 2026-12-01 | 1.0.4 | Bookings show who paid or was paid instead of a reference number, balance after pending bookings, a salary a week late asks whether the income changed, month widget fixed for a late salary | Developer's own use (late salary, unemployment benefit shown as a number) |
+
+## Form answers (paste into "Apply for production")
+
+- **How did you recruit testers?** Through a testing community (Testers Community, 15 testers) and a few friends.
+- **How easy was it to recruit?** Easy through the community; friends with a German bank were harder to find.
+- **Describe the engagement.** Testers used every screen with demo data: overview, transactions with search and filters, recurring payments, monthly review, adding a cash entry, settings and the home screen widgets. Connecting a bank needs a German online-banking login, so I tested that myself with my own account (Comdirect, TAN and app approval, the daily background fetch). Friends tried importing statement files and a Revolut CSV.
+- **Feedback and how you collected it.** Through Play's private feedback, WhatsApp and the testing service's report. Testers asked for Revolut import, a better bank search, clearer button wording, and share and rate options. The report found no crashes on any device.
+- **Who is the app for?** People in Germany who want to see where their money goes without giving a third-party service their bank login. Everything stays on the phone.
+- **How is it valuable?** It fetches bookings straight from the bank (FinTS), sorts them into categories, finds fixed costs and shows what is left until the next salary, with no account and no server holding the data.
+- **Expected installs in the first year:** 1,000–10,000.
+- **What changed based on the test?** Revolut and statement-file import, bank search with big banks first, renamed sign-in button, share and rate in Über wimg, fixes for long first bank fetches and special characters in PINs, payer names instead of reference numbers. Six updates shipped during the test (0.9.12 to 1.0.4).
+- **How did you decide it is ready?** No crashes in the tester report, every tester request answered, and I use it daily with my own bank.
 
 ## Next update: "What's new" for Play (paste with the release)
 
