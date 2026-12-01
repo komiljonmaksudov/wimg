@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.3 (2026-12-01)
+
+- docs: Play notes for 1.0.3
+- feat: a salary a week late asks whether your income changed: pick another income, or count calendar months until the salary is back
+- fix: bookings show who paid or was paid (e.g. Bundesagentur für Arbeit) instead of a reference number
+- fix: month widget with a late salary shows spending per day instead of "noch 1 Tag", and its last line no longer gets cut off
+- style: Nach Vorgemerkten line in the band's grey, under the balance
+- feat: Umsätze shows the bank balance after pending bookings (Nach Vorgemerkten), beside the real balance only
+
 ## v1.0.2 (2026-11-24)
 
 - docs: Play notes for 1.0.2; iOS translation table for the share and rate rows
