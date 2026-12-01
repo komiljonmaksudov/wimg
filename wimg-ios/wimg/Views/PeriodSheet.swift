@@ -18,10 +18,12 @@ struct PeriodSheet: View {
     @State private var detent: PresentationDetent = .medium
     private var periods: PeriodState { PeriodState.shared }
 
+    /// `start: .payer` opens straight on "Welche Einnahme ist dein Gehalt?".
     init(selection: HomeSelection, allowCustom: Bool = true, selectedAccount: Binding<String?>, accounts: [Account],
-         onPick: @escaping (HomeSelection) -> Void) {
+         start: Page? = nil, onPick: @escaping (HomeSelection) -> Void) {
         self.selection = selection
         self.allowCustom = allowCustom
+        _path = State(initialValue: start.map { [$0] } ?? [])
         _selectedAccount = selectedAccount
         self.accounts = accounts
         self.onPick = onPick

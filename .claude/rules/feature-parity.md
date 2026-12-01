@@ -36,6 +36,7 @@ phone; widgets not seen on a home screen.
 | Page actions (filter, +, category)       | round buttons in the band, top right | chips in the floating bar | |
 | Stored bank PIN                          | Keychain `fints_pin` | Keystore AES-256-GCM (`PinStore.kt`) | |
 | Background refresh                       | `BGAppRefreshTask` | WorkManager daily | |
+| Gehaltsmonat questions in the Dock ("Ist das dein Gehalt?", period end, extra income) | no | yes | both ask "Hat sich dein Einkommen geändert?" after 7 days late |
 
 ## Remote
 

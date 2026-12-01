@@ -30,7 +30,9 @@ struct SalaryInfo: Codable, Hashable {
     var overdue_days: Int? = nil
 
     /// Short payer name ("MUSTER GMBH GEHALT"), without the month or reference.
-    var name: String { key.isEmpty ? (title ?? "") : key }
+    /// The payer's name when the bank sent one, else the key.
+    var label: String? = nil
+    var name: String { if let label, !label.isEmpty { return label }; return key.isEmpty ? (title ?? "") : key }
 }
 
 struct OtherIncome: Codable, Hashable, Identifiable {

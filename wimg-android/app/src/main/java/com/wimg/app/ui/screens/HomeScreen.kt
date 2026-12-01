@@ -161,6 +161,8 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
     }
     var pickerOpen by remember { mutableStateOf(false) }
     var pickingAccount by remember { mutableStateOf(false) }
+    // "Hat sich dein Einkommen geändert?" › Anderes Einkommen: the payer list.
+    var choosingIncome by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -177,7 +179,7 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
     // Gehaltsmonat: the salary questions and the period's end instead.
     LaunchedEffect(selectedAccount, periods) {
         val p = periods ?: return@LaunchedEffect
-        if (offerSalaryPrompts(context, p, selectedAccount) { from -> ReviewTarget.period = from; navController?.navigate("review") { popUpTo("dashboard") } }) return@LaunchedEffect
+        if (offerSalaryPrompts(context, p, selectedAccount, onChooseIncome = { choosingIncome = true }) { from -> ReviewTarget.period = from; navController?.navigate("review") { popUpTo("dashboard") } }) return@LaunchedEffect
         if (!p.isCalendar) return@LaunchedEffect
         offerMonthEnd(context, selectedAccount) { y, m ->
             ReviewTarget.ym = y to m
@@ -215,7 +217,9 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
                 contentDescription = if (isCurrent) L("Zeitraum: %s, noch %d Tage", months[month - 1], left) else L("Zeitraum: %s %d", months[month - 1], year),
             )
         },
-        panel = if (pickerOpen) {
+        panel = if (choosingIncome && periods != null) {
+            { PayerPanel(periods) { choosingIncome = false } }
+        } else if (pickerOpen) {
             {
                 if (pickingAccount) AccountsPanel(selectedAccount, onPick = onSelectAccount, onDone = { pickerOpen = false })
                 else if (period != null) PeriodPanel(periods, period, onPick = { periodIdx = periods.periods.indexOf(it); pickerOpen = false }) {
@@ -239,7 +243,7 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
         } else null,
         // Only close: switching back to the month page in the same frame showed it
         // for the length of the closing animation. It resets when the panel opens.
-        onPanelDismiss = { pickerOpen = false },
+        onPanelDismiss = { pickerOpen = false; choosingIncome = false },
     )
 
     val d = data

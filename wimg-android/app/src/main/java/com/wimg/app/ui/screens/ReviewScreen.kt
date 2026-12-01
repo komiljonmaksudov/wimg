@@ -529,6 +529,15 @@ private fun ReviewPeriodPanel(periods: com.wimg.app.models.Periods, selected: co
 private val askedThisSession = mutableSetOf<String>()
 private const val PERIOD_SEEN_KEY = "wimg_period_seen"
 private const val INCOME_SEEN_KEY = "wimg_income_seen"
+/** "<expected salary date>|<day asked>": the income question, once a week at most. */
+private const val INCOME_ASKED_KEY = "wimg_income_asked"
+/** Date of the last salary before the user said "Gerade keins". */
+private const val INCOME_PAUSED_KEY = "wimg_income_paused"
+/** Days a salary is late before wimg asks whether the income changed. */
+private const val INCOME_ASK_DAYS = 7
+
+private fun isoDaysAgo(n: Int) = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -n) }
+    .let { "%04d-%02d-%02d".format(it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH)) }
 
 /**
  * Gehaltsmonat prompts on Übersicht, docked on the bar, at most one:
@@ -536,12 +545,43 @@ private const val INCOME_SEEN_KEY = "wimg_income_seen"
  * period when the new salary is there (26/04, 26/11), and an extra income that
  * doesn't start a period (26/12). True when one was shown.
  */
-suspend fun offerSalaryPrompts(context: Context, p: com.wimg.app.models.Periods, account: String?, onOpen: (String) -> Unit): Boolean {
+suspend fun offerSalaryPrompts(context: Context, p: com.wimg.app.models.Periods, account: String?, onChooseIncome: () -> Unit, onOpen: (String) -> Unit): Boolean {
     if (Dock.row != null) return true
     val prefs = context.getSharedPreferences("wimg", 0)
     val io = kotlinx.coroutines.CoroutineScope(Dispatchers.IO)
     val wallet = androidx.compose.material.icons.Icons.Outlined.AccountBalanceWallet
     val sal = p.salary
+    // A salary a week late: did the income change (job lost, new job, benefits)?
+    // Not answering is "Noch warten": asked again a week later.
+    if (sal != null && p.isSalary && sal.overdue_days >= INCOME_ASK_DAYS) {
+        val asked = prefs.getString(INCOME_ASKED_KEY, null)?.split("|")
+        if (asked == null || asked.getOrNull(0) != sal.next || (asked.getOrNull(1) ?: "") <= isoDaysAgo(INCOME_ASK_DAYS)) {
+            prefs.edit().putString(INCOME_ASKED_KEY, "${sal.next}|${isoDaysAgo(0)}").apply()
+            Dock.show(DockRow(
+                DockKind.Prompt, __t("Hat sich dein Einkommen geändert?"),
+                __t("Gehalt von %s seit %d Tagen nicht da").format(sal.name, sal.overdue_days),
+                action = "Anderes Einkommen", onAction = onChooseIncome,
+                action2 = "Gerade keins", onAction2 = {
+                    prefs.edit().putString(INCOME_PAUSED_KEY, sal.last).apply()
+                    io.launch { com.wimg.app.ui.components.PeriodState.setMode("calendar", 0) }
+                },
+                icon = wallet,
+            ))
+            return true
+        }
+    }
+    // Paused, and the salary came back: offer the Gehaltsmonat again.
+    val paused = prefs.getString(INCOME_PAUSED_KEY, null)
+    if (paused != null && sal != null && p.isCalendar && sal.last > paused) {
+        prefs.edit().remove(INCOME_PAUSED_KEY).apply()
+        Dock.show(DockRow(
+            DockKind.Prompt, __t("Gehalt von %s ist wieder da").format(sal.name), __t("Wieder von Gehalt zu Gehalt rechnen?"),
+            action = "Ja", onAction = { io.launch { com.wimg.app.ui.components.PeriodState.setMode("salary", 0) } },
+            action2 = "Nein", onAction2 = {},
+            icon = wallet,
+        ))
+        return true
+    }
     if (sal != null && !sal.confirmed && askedThisSession.add(sal.key)) {
         Dock.show(DockRow(
             DockKind.Prompt, __t("Ist das dein Gehalt?"), __t("%s · %d× um den %d.").format(sal.name, sal.count, sal.day),

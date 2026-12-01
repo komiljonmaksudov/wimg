@@ -46,9 +46,11 @@ data class SalaryInfo(
     val last: String = "",
     val next: String = "",
     val overdue_days: Int = 0,
+    /** The payer's name when the bank sent one, else the key. */
+    val label: String = "",
 ) {
     /** Short payer name ("MUSTER GMBH GEHALT"), without the month or reference. */
-    val name: String get() = key.ifBlank { title }
+    val name: String get() = label.ifBlank { key.ifBlank { title } }
 }
 
 @Serializable

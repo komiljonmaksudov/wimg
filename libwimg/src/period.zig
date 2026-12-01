@@ -38,6 +38,8 @@ const Income = struct {
     key_len: u8,
     title: [TITLE_LEN]u8,
     title_len: u8,
+    /// The title is the payer's name the bank sent (booking.name_sep), not text.
+    named: bool,
 
     fn keySlice(self: *const Income) []const u8 {
         return self.key[0..self.key_len];
@@ -56,6 +58,7 @@ const Payer = struct {
     median_cents: i64 = 0,
     last_jd: i32 = 0,
     monthly: bool = false,
+    named: bool = false,
 };
 
 // Static: too big for a 1 MB Android worker-thread stack (libwimg is single-threaded).
@@ -147,6 +150,7 @@ fn loadIncomes(database: *Db) usize {
         const tl = @min(t.len, TITLE_LEN);
         @memcpy(inc.title[0..tl], t[0..tl]);
         inc.title_len = @intCast(tl);
+        inc.named = std.mem.indexOf(u8, desc, booking.name_sep) != null;
         n += 1;
     }
     std.mem.reverse(Income, income_store[0..n]);
@@ -221,7 +225,7 @@ fn collectPayers(incomes: []const Income, today: i32, out: *[MAX_PAYERS]Payer) u
         if (seen or n == MAX_PAYERS) continue;
         var ev: [MAX_EVENTS]Event = undefined;
         const en = eventsOf(incomes, "", k, &ev);
-        out[n] = .{ .key = k, .title = inc.titleSlice(), .count = @intCast(en), .median_cents = medianCents(ev[0..en]), .last_jd = inc.jd, .monthly = isMonthly(ev[0..en]) };
+        out[n] = .{ .key = k, .title = inc.titleSlice(), .count = @intCast(en), .median_cents = medianCents(ev[0..en]), .last_jd = inc.jd, .monthly = isMonthly(ev[0..en]), .named = inc.named };
         n += 1;
     }
     std.mem.sort(Payer, out[0..n], {}, struct {
@@ -366,6 +370,10 @@ pub fn periodsJson(database: *Db, today_ymd: u32, count: u32, buf: []u8) ?usize 
         o.str(if (cand) |p| p.key else "");
         o.s(",\"title\":");
         o.str(if (cand) |p| p.title else "");
+        // What to call it: the payer's name when the bank sent one, else the key
+        // (the title may carry a month or a reference).
+        o.s(",\"label\":");
+        o.str(if (cand) |p| (if (p.named) p.title else p.key) else "");
         o.s(",\"amount\":");
         o.amount(medianCents(ev));
         o.s(",\"day\":");
@@ -582,7 +590,7 @@ test "salary to salary, a refund does not start a period, salary early" {
     // Detected but not chosen yet: calendar periods, the candidate is offered.
     var j = try periods(&db, 20261114);
     try has(j, "\"mode\":\"calendar\"");
-    try has(j, "\"salary\":{\"key\":\"MUSTER GMBH GEHALT\",\"title\":\"MUSTER GMBH GEHALT\",\"amount\":2840.00,\"day\":27,\"count\":3,\"confirmed\":false,\"last\":\"2026-10-27\",\"next\":\"2026-11-27\",\"overdue_days\":0}");
+    try has(j, "\"salary\":{\"key\":\"MUSTER GMBH GEHALT\",\"title\":\"MUSTER GMBH GEHALT\",\"label\":\"MUSTER GMBH GEHALT\",\"amount\":2840.00,\"day\":27,\"count\":3,\"confirmed\":false,\"last\":\"2026-10-27\",\"next\":\"2026-11-27\",\"overdue_days\":0}");
 
     try db.setSetting("period_mode", "salary");
     try answerSalary(&db, "MUSTER GMBH GEHALT", 1);
@@ -634,4 +642,14 @@ test "Nein: a rejected payer is not offered again; another can be picked" {
 test "expectedAfter clamps to short months" {
     const last = jd(.{ .year = 2027, .month = 1, .day = 31 });
     try std.testing.expectEqual(jd(.{ .year = 2027, .month = 2, .day = 28 }), expectedAfter(last, 31));
+}
+
+test "salary label is the payer's name when the bank sent one" {
+    var db = try testDb();
+    defer db.close();
+    try addTx(&db, "2026-09-30", "BEISPIELAMT · 012X000000/00000/0000 01.09.26-30.09.26", 120000);
+    try addTx(&db, "2026-10-30", "BEISPIELAMT · 012X000000/00000/0000 01.10.26-31.10.26", 120000);
+    const j = try periods(&db, 20261105);
+    try has(j, "\"key\":\"012X000000\"");
+    try has(j, "\"label\":\"BEISPIELAMT\"");
 }

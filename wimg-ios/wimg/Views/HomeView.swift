@@ -16,6 +16,7 @@ struct HomeView: View {
     @State private var chosen: HomeSelection?
     @State private var data: HomeData?
     @State private var showPeriod = false
+    @State private var periodStart: PeriodSheet.Page?
     @State private var showManual = false
     @State private var path = NavigationPath()
     private var periods: PeriodState { PeriodState.shared }
@@ -57,7 +58,13 @@ struct HomeView: View {
         .onChange(of: periods.data?.mode) { chosen = nil }
         .onChange(of: periods.data?.day) { chosen = nil }
         .sheet(isPresented: $showPeriod) {
-            PeriodSheet(selection: selection, selectedAccount: $selectedAccount, accounts: accounts) { chosen = $0 }
+            PeriodSheet(selection: selection, selectedAccount: $selectedAccount, accounts: accounts, start: periodStart) { chosen = $0 }
+        }
+        .onChange(of: showPeriod) { if !showPeriod { periodStart = nil } }
+        .task(id: periods.data?.salary?.overdue_days ?? -1) {
+            if let p = periods.data {
+                IncomeQuestion.offer(p) { periodStart = .payer; showPeriod = true }
+            }
         }
         .sheet(isPresented: $showManual) { ManualEntryView() }
     }
