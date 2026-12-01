@@ -1,2 +1,5 @@
-# 1.0.2
-• wimg weiterempfehlen und bei Google Play bewerten, unter Über wimg
+# 1.0.3
+• Umsätze zeigen, wer gezahlt hat oder bezahlt wurde, statt einer Referenznummer
+• Umsätze: Kontostand nach den vorgemerkten Umsätzen
+• Bleibt das Gehalt eine Woche aus, fragt wimg, ob sich dein Einkommen geändert hat
+• Monats-Widget: nichts mehr abgeschnitten, wenn das Gehalt spät kommt

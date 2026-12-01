@@ -1,2 +1,5 @@
-# 1.0.2
-• Recommend wimg and rate it on Google Play, under About wimg
+# 1.0.3
+• Transactions show who paid or was paid, not a reference number
+• Transactions: your balance after pending bookings
+• When your salary is a week late, wimg asks whether your income changed
+• Month widget: nothing cut off when the salary is late
