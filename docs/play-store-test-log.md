@@ -22,6 +22,8 @@ release notes that name the change.
 
 ## Form answers (paste into "Apply for production")
 
+Applied 2026-12-02 13:53; Google reviews in about 7 days.
+
 - **How did you recruit testers?** Through a testing community (Testers Community, 15 testers) and a few friends.
 - **How easy was it to recruit?** Easy through the community; friends with a German bank were harder to find.
 - **Describe the engagement.** Testers used every screen with demo data: overview, transactions with search and filters, recurring payments, monthly review, adding a cash entry, settings and the home screen widgets. Connecting a bank needs a German online-banking login, so I tested that myself with my own account (Comdirect, TAN and app approval, the daily background fetch). Friends tried importing statement files and a Revolut CSV.
