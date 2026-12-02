@@ -126,3 +126,9 @@ after servicing the request needs no disclosure.
   France, so France is left out and Apple keeps no documentation. No
   `ITSAppUsesNonExemptEncryption` key (`true` failed the 1.0.0 upload); per build
   answer "standard encryption algorithms instead of, or in addition to, Apple's".
+
+## Review log
+
+- 2026-11-21: 1.0.0 "Information Needed" (Guideline 2.1, six points). Answered 2026-11-22 with an iPhone screen recording; points added to the App Review notes.
+- 2026-11-24: 1.0.1 submitted (submission ID 363dc298-d9ad-4438-b246-2be6a47c0676), "Waiting for Review".
+- 2026-12-02: notes point 4 (optional Claude/MCP) and 6 (FinTS registration ID, PSD2 note) updated; status asked via the contact form, case ID 103031287834. Ask again around 2026-12-07 if nothing moves.
