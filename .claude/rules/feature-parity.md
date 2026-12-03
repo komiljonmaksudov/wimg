@@ -16,7 +16,10 @@ Recurring decisions (hide, edit, one-off, accept price), Accounts hide/rename,
 12-month recurring forecast, Notification settings + quiet time, Month-end and
 price-rise notices, Sync key check + QR scan, Several bank logins, the squirrel
 in the band (moments, Rückblick opener cards), Pending transactions
-("Vorgemerkt"), Manual entries (add, edit, delete, "Von Hand" filter).
+("Vorgemerkt"), Manual entries (add, edit, delete, "Von Hand" filter),
+Gehaltsmonat questions in the Dock ("Ist das dein Gehalt?", period end with
+its Rückblick, extra income, "Hat sich dein Einkommen geändert?" after 7 days
+late; iOS 2026-12-03, `SalaryPrompts.swift`).
 
 Tax, Goals, Debts UI removed 2026-05-14; Feedback removed later; Analyse removed
 on both (iOS 2026-11-19). libwimg keeps the debt/goal C ABI + tables.
@@ -36,7 +39,6 @@ phone; widgets not seen on a home screen.
 | Page actions (filter, +, category)       | round buttons in the band, top right | chips in the floating bar | |
 | Stored bank PIN                          | Keychain `fints_pin` | Keystore AES-256-GCM (`PinStore.kt`) | |
 | Background refresh                       | `BGAppRefreshTask` | WorkManager daily | |
-| Gehaltsmonat questions in the Dock ("Ist das dein Gehalt?", period end, extra income) | no | yes | both ask "Hat sich dein Einkommen geändert?" after 7 days late |
 
 ## Remote
 

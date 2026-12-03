@@ -16,6 +16,15 @@ final class AppNav {
         morePage = page
         tab = .more
     }
+
+    /// A period (its `from`) Rückblick should show when it opens next.
+    var reviewPeriod: String?
+
+    /// Rückblick on one period ("Gehalt ist da: Rückblick fertig").
+    func openReview(period from: String) {
+        reviewPeriod = from
+        open(.review)
+    }
 }
 
 /// Pages reachable under Mehr (also from Suche).

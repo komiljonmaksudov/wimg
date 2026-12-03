@@ -61,15 +61,23 @@ struct HomeView: View {
             PeriodSheet(selection: selection, selectedAccount: $selectedAccount, accounts: accounts, start: periodStart) { chosen = $0 }
         }
         .onChange(of: showPeriod) { if !showPeriod { periodStart = nil } }
-        .task(id: periods.data?.salary?.overdue_days ?? -1) {
+        // Gehaltsmonat questions, whenever the periods or the account change.
+        .task(id: PromptKey(periods: periods.data, account: selectedAccount)) {
             if let p = periods.data {
-                IncomeQuestion.offer(p) { periodStart = .payer; showPeriod = true }
+                await SalaryPrompts.offer(p, account: selectedAccount) { periodStart = .payer; showPeriod = true }
             }
         }
         .sheet(isPresented: $showManual) { ManualEntryView() }
     }
 
     private struct LoadKey: Equatable { let sel: HomeSelection; let account: String? }
+    /// What the salary questions depend on (Android: LaunchedEffect(account, periods)).
+    private struct PromptKey: Equatable {
+        let mode: String?, salary: SalaryInfo?, current: PeriodInfo?, income: String?, account: String?
+        init(periods p: Periods?, account: String?) {
+            mode = p?.mode; salary = p?.salary; current = p?.current; income = p?.other_income.first?.id; self.account = account
+        }
+    }
     enum HomeDest: Hashable { case fints, importFile }
 
     // MARK: Page

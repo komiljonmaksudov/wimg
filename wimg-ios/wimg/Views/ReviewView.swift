@@ -45,6 +45,13 @@ struct ReviewView: View {
             PeriodSheet(selection: selection, allowCustom: false, selectedAccount: $selectedAccount, accounts: accounts) { chosen = $0 }
         }
         .task { if periods.data == nil { await periods.reload() } }
+        // Opened for one period (the Dock's "Gehalt ist da: Rückblick fertig").
+        .task(id: AppNav.shared.reviewPeriod) {
+            guard let from = AppNav.shared.reviewPeriod else { return }
+            if periods.data == nil { await periods.reload() }
+            if let p = periods.data?.periods.first(where: { $0.from == from }) { chosen = .period(p) }
+            AppNav.shared.reviewPeriod = nil
+        }
         .task { accounts = await Task.detached { LibWimg.getAccounts() }.value }
         .task(id: LoadKey(sel: selection, account: selectedAccount)) { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .wimgDataChanged)) { _ in Task { await load() } }
