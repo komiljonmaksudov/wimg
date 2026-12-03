@@ -494,6 +494,13 @@ private val FAQ = listOf(
         ),
     ),
     FaqGroup(
+        "Gehaltsmonat",
+        listOf(
+            Faq("Wann beginnt ein Monat?", "Am 1., an einem festen Tag oder mit dem Gehalt. Einstellen unter Einstellungen › Monat beginnt. „Mit dem Gehalt“ läuft ein Monat von Gehalt zu Gehalt; wimg erkennt es an einer Einnahme, die jeden Monat vom selben Absender kommt."),
+            Faq("Mein Einkommen hat sich geändert", "Neuer Job, Arbeitslosengeld oder Elterngeld: Einstellungen › Monat beginnt › Ändern, dann die neue Einnahme wählen. Ab dieser Zahlung rechnet wimg von ihr bis zur nächsten. Bleibt das Gehalt eine Woche aus, fragt wimg auch selbst nach. Kommt gerade kein Einkommen, wähle „am 1.“."),
+        ),
+    ),
+    FaqGroup(
         "Sync",
         listOf(
             Faq("Sieht der Server meine Umsätze?", "Nein. wimg verschlüsselt alles auf deinem Gerät, bevor es zum Server geht. Ohne deinen Sync-Schlüssel sind die Daten dort unlesbar. Ausnahme: Verbindest du Claude oder einen anderen KI-Assistenten per MCP, entschlüsselt der Server deine Daten für diese Anfrage mit deinem Schlüssel."),
