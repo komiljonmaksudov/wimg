@@ -583,25 +583,16 @@ private fun DockedRowContent(r: DockRow) {
         Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(32.dp, 4.dp).clip(CircleShape).background(c.line))
         }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(circleBg), contentAlignment = Alignment.Center) {
-                Icon(r.icon ?: icon, contentDescription = null, tint = circleFg, modifier = Modifier.size(19.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(r.title, style = WimgType.chip, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // Errors say what to do: up to 3 lines instead of one cut-off line.
-                if (r.sub != null) Text(r.sub, style = WimgType.caption, color = c.text2, maxLines = if (r.kind == DockKind.Error) 3 else 1, overflow = TextOverflow.Ellipsis)
-            }
+        // Two answers ("Gerade keins", "Anderes Einkommen") don't fit beside a
+        // question: they go on their own line under it, right-aligned.
+        val twoAnswers = r.action2 != null && r.onAction2 != null
+        val answers: @Composable () -> Unit = {
             if (r.action2 != null && r.onAction2 != null) {
                 Spacer(Modifier.width(4.dp))
                 Box(
                     Modifier.height(40.dp).pressable { r.onAction2.invoke(); Dock.dismiss(r.id) }.clip(WimgShape.dockAction).padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(L(r.action2), style = WimgType.chip, color = c.text2) }
+                ) { Text(L(r.action2), style = WimgType.chip, color = c.text2, maxLines = 1, softWrap = false) }
             }
             if (r.action != null && r.onAction != null) {
                 Spacer(Modifier.width(if (r.action2 != null) 0.dp else 8.dp))
@@ -614,9 +605,30 @@ private fun DockedRowContent(r: DockRow) {
                         .clip(WimgShape.dockAction)
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(L(r.action), style = WimgType.chip, color = if (r.kind == DockKind.Error) c.danger else c.accent) }
+                ) { Text(L(r.action), style = WimgType.chip, color = if (r.kind == DockKind.Error) c.danger else c.accent, maxLines = 1, softWrap = false) }
             }
         }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = if (twoAnswers) 0.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(circleBg), contentAlignment = Alignment.Center) {
+                Icon(r.icon ?: icon, contentDescription = null, tint = circleFg, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                // A question must be readable in full ("Gehalt ist da: Rückblick fertig").
+                Text(r.title, style = WimgType.chip, color = c.text, maxLines = if (r.kind == DockKind.Prompt) 2 else 1, overflow = TextOverflow.Ellipsis)
+                // Errors say what to do: up to 3 lines instead of one cut-off line.
+                if (r.sub != null) Text(r.sub, style = WimgType.caption, color = c.text2, maxLines = if (r.kind == DockKind.Error || twoAnswers) 3 else 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!twoAnswers) answers()
+        }
+        if (twoAnswers) Row(
+            Modifier.fillMaxWidth().padding(end = 10.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) { answers() }
         Box(Modifier.fillMaxWidth().height(WimgDimens.dockSeam).background(c.line)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(seamFraction).background(seamColor))
         }
