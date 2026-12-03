@@ -496,8 +496,8 @@ private val FAQ = listOf(
     FaqGroup(
         "Gehaltsmonat",
         listOf(
-            Faq("Wann beginnt ein Monat?", "Am 1., an einem festen Tag oder mit dem Gehalt. Einstellen unter Einstellungen › Monat beginnt. „Mit dem Gehalt“ läuft ein Monat von Gehalt zu Gehalt; wimg erkennt es an einer Einnahme, die jeden Monat vom selben Absender kommt."),
-            Faq("Mein Einkommen hat sich geändert", "Neuer Job, Arbeitslosengeld oder Elterngeld: Einstellungen › Monat beginnt › Ändern, dann die neue Einnahme wählen. Ab dieser Zahlung rechnet wimg von ihr bis zur nächsten. Bleibt das Gehalt eine Woche aus, fragt wimg auch selbst nach. Kommt gerade kein Einkommen, wähle „am 1.“."),
+            Faq("Wann beginnt ein Monat?", "Am 1., an einem festen Tag oder mit dem Gehalt. Einstellen unter Einstellungen › Monat beginnt. „Mit dem Gehalt“ läuft ein Monat von Gehalt zu Gehalt; wimg erkennt das Gehalt an einer Einnahme, die jeden Monat vom selben Absender kommt."),
+            Faq("Mein Einkommen hat sich geändert", "Neuer Job, Arbeitslosengeld oder Elterngeld: Einstellungen › Monat beginnt › Ändern, dann die neue Einnahme wählen. Der Monat läuft dann von dieser Zahlung bis zur nächsten. Bleibt das Gehalt eine Woche aus, fragt wimg von sich aus. Kommt gerade kein Einkommen, wähle „am 1.“."),
         ),
     ),
     FaqGroup(

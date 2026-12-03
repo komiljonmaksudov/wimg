@@ -1,6 +1,6 @@
 # 1.0.5
 • Mehr Umsätze bekommen von selbst eine Kategorie: Cafés, Bäckereien, Läden, Reisen, Bargeld
-• Unkategorisiert antippen: nach Händler sortiert, eine Kategorie gilt für alle seine Umsätze
-• PayPal und Klarna zeigen den Shop
-• Banken mit MT940 zeigen, wer gezahlt hat oder bezahlt wurde
+• Unkategorisiert zeigt die Umsätze nach Händler: eine Kategorie gilt für alle Umsätze des Händlers
+• Zahlungen über PayPal und Klarna zeigen den Shop
+• Bei mehr Banken steht, wer gezahlt hat oder bezahlt wurde
 • Nach „Gerade keins“ steht auf der Übersicht, warum nach Kalendermonat gezählt wird

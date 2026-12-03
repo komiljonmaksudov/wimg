@@ -111,8 +111,8 @@ struct AboutFAQView: View {
             ("Wo liegt meine Bank-PIN?", "Nur auf diesem iPhone, und nur, wenn du „PIN merken“ einschaltest: im Schlüsselbund von iOS, nur für wimg lesbar. Sie wird nie synchronisiert."),
         ]),
         ("Gehaltsmonat", [
-            ("Wann beginnt ein Monat?", "Am 1., an einem festen Tag oder mit dem Gehalt. Einstellen unter Einstellungen › Monat beginnt. „Mit dem Gehalt“ läuft ein Monat von Gehalt zu Gehalt; wimg erkennt es an einer Einnahme, die jeden Monat vom selben Absender kommt."),
-            ("Mein Einkommen hat sich geändert", "Neuer Job, Arbeitslosengeld oder Elterngeld: Einstellungen › Monat beginnt › Ändern, dann die neue Einnahme wählen. Ab dieser Zahlung rechnet wimg von ihr bis zur nächsten. Bleibt das Gehalt eine Woche aus, fragt wimg auch selbst nach. Kommt gerade kein Einkommen, wähle „am 1.“."),
+            ("Wann beginnt ein Monat?", "Am 1., an einem festen Tag oder mit dem Gehalt. Einstellen unter Einstellungen › Monat beginnt. „Mit dem Gehalt“ läuft ein Monat von Gehalt zu Gehalt; wimg erkennt das Gehalt an einer Einnahme, die jeden Monat vom selben Absender kommt."),
+            ("Mein Einkommen hat sich geändert", "Neuer Job, Arbeitslosengeld oder Elterngeld: Einstellungen › Monat beginnt › Ändern, dann die neue Einnahme wählen. Der Monat läuft dann von dieser Zahlung bis zur nächsten. Bleibt das Gehalt eine Woche aus, fragt wimg von sich aus. Kommt gerade kein Einkommen, wähle „am 1.“."),
         ]),
         ("Sync", [
             ("Sieht der Server meine Umsätze?", "Nein. wimg verschlüsselt alles auf deinem Gerät, bevor es zum Server geht. Ohne deinen Sync-Schlüssel sind die Daten dort unlesbar. Ausnahme: Verbindest du Claude oder einen anderen KI-Assistenten per MCP, entschlüsselt der Server deine Daten für diese Anfrage mit deinem Schlüssel."),

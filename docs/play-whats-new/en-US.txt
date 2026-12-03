@@ -1,6 +1,6 @@
 # 1.0.5
 • More transactions get a category on their own: cafés, bakeries, shops, travel, cash
-• Tap Uncategorised: sorted by merchant, one category covers all its transactions
-• PayPal and Klarna show the shop
-• Banks that send MT940 show who paid or was paid
+• Uncategorised lists transactions by merchant: one category covers all of a merchant's transactions
+• PayPal and Klarna payments show the shop
+• More banks show who paid or was paid
 • After "None right now", the overview says why it counts calendar months
