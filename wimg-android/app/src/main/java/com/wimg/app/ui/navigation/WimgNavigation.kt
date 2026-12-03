@@ -229,6 +229,7 @@ private fun WimgMain(afterOnboarding: String?, onArrived: () -> Unit) {
                         TransactionDetailScreen(id = entry.arguments?.getString("id") ?: "", navController = navController)
                     }
                     composable("import") { ImportScreen(navController = navController) }
+                    composable("uncategorized") { UncategorizedScreen(navController, selectedAccount) }
                     composable("recurring") { RecurringScreen(navController = navController) }
                     composable("review") { ReviewScreen(selectedAccount = selectedAccount, navController = navController) }
                     composable("fints") { BanksScreen(navController) }

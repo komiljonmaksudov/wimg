@@ -216,9 +216,26 @@ struct TransactionDetailView: View {
 /// Category sheet (board 12): the booking, a search field, three suggestions,
 /// then every category. Half height; grows when searching. A tap applies.
 struct CategorySheet: View {
-    let tx: Transaction
+    /// Header: what gets the category (a booking, or a merchant's bookings).
+    let title: String
+    let detail: String
+    let amount: Double
+    let current: Int
     let suggestions: [Int]
     let onPick: (Int) -> Void
+
+    init(tx: Transaction, suggestions: [Int], onPick: @escaping (Int) -> Void) {
+        self.init(title: tx.displayTitle, detail: WimgDates.short(tx.date), amount: tx.amount, current: tx.category, suggestions: suggestions, onPick: onPick)
+    }
+
+    init(title: String, detail: String, amount: Double, current: Int, suggestions: [Int] = [], onPick: @escaping (Int) -> Void) {
+        self.title = title
+        self.detail = detail
+        self.amount = amount
+        self.current = current
+        self.suggestions = suggestions
+        self.onPick = onPick
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -238,12 +255,12 @@ struct CategorySheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline) {
-                        (Text(tx.displayTitle).font(WimgType.rowTitle.font.bold())
-                            + Text(" · " + WimgDates.short(tx.date)).font(WimgType.body.font))
+                        (Text(title).font(WimgType.rowTitle.font.bold())
+                            + Text(" · " + detail).font(WimgType.body.font))
                             .foregroundStyle(Wimg.text)
                             .lineLimit(1)
                         Spacer(minLength: 8)
-                        Amount(euros: tx.amount, color: tx.amount > 0 ? Wimg.pos : Wimg.text)
+                        Amount(euros: amount, color: amount > 0 ? Wimg.pos : Wimg.text)
                     }
                     SearchField(text: $query, prompt: L("Kategorie suchen"), focused: $searching)
 
@@ -287,7 +304,7 @@ struct CategorySheet: View {
     }
 
     private func chip(_ id: Int) -> some View {
-        let on = id == tx.category
+        let on = id == current
         return Button { onPick(id) } label: {
             HStack(spacing: 8) {
                 Circle().fill(on ? Wimg.onAccent : Wimg.categoryBar(id)).frame(width: 9, height: 9)
@@ -304,7 +321,7 @@ struct CategorySheet: View {
     }
 
     private func categoryRow(_ id: Int) -> some View {
-        let on = id == tx.category
+        let on = id == current
         return Button { onPick(id) } label: {
             HStack(spacing: 12) {
                 if id == 0 {

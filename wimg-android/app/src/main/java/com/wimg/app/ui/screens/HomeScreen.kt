@@ -350,6 +350,11 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
                 }
                 items(cats, key = { it.id }) { cat ->
                     CategoryRow(cat, total, prevById[cat.id]) {
+                        // Unkategorisiert: sort by merchant, one category each.
+                        if (cat.id == 0) {
+                            navController?.navigate("uncategorized")
+                            return@CategoryRow
+                        }
                         TxTarget.category = cat.id
                         TxTarget.period = period?.let { txPeriodOf(it, periods.isSalary) } ?: monthPeriod(year, month)
                         navController?.navigate("transactions")

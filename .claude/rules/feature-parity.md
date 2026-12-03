@@ -20,6 +20,8 @@ in the band (moments, Rückblick opener cards), Pending transactions
 Gehaltsmonat questions in the Dock ("Ist das dein Gehalt?", period end with
 its Rückblick, extra income, "Hat sich dein Einkommen geändert?" after 7 days
 late; iOS 2026-12-03, `SalaryPrompts.swift`).
+Unkategorisiert by merchant (Übersicht › Unkategorisiert: one category per merchant
+sorts all its bookings, `wimg_get_uncategorized`).
 
 Tax, Goals, Debts UI removed 2026-05-14; Feedback removed later; Analyse removed
 on both (iOS 2026-11-19). libwimg keeps the debt/goal C ABI + tables.

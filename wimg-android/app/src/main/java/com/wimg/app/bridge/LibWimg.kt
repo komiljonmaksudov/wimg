@@ -64,6 +64,12 @@ object LibWimg {
         runCatching { json.decodeFromString<List<Transaction>>(str) }.getOrDefault(emptyList())
     }
 
+    /** Uncategorised spending by merchant, largest first. Giving [UncatGroup.id] a category sorts the group. */
+    fun getUncategorized(account: String?): List<UncatGroup> = lock.withLock {
+        val str = WimgJni.nativeGetUncategorized(account ?: "") ?: return emptyList()
+        runCatching { json.decodeFromString<List<UncatGroup>>(str) }.getOrDefault(emptyList())
+    }
+
     /** Returns how many other bookings of the same merchant moved with it. */
     fun setCategory(id: String, category: Int): Int = lock.withLock {
         val rc = WimgJni.nativeSetCategory(id, category)

@@ -1379,6 +1379,33 @@ export fn wimg_get_transactions_filtered(acct: [*]const u8, acct_len: u32) ?[*]c
 }
 
 /// Not-yet-booked transactions from the last bank fetch (device-only, never summed).
+/// Uncategorised spending grouped by merchant, largest first:
+/// [{"key","title","count","total","id"}]. `wimg_set_category(id, …)` sorts
+/// the whole group (same keyword).
+export fn wimg_get_uncategorized(acct: [*]const u8, acct_len: u32) ?[*]const u8 {
+    var database = global_db orelse {
+        setError("wimg_get_uncategorized: database not initialized", .{});
+        return null;
+    };
+    const buf_size: usize = 256 * 1024; // at most 400 groups
+    const buf = fba.allocator().alloc(u8, buf_size + 4) catch {
+        setError("wimg_get_uncategorized: failed to allocate buffer", .{});
+        return null;
+    };
+    const json_len = database.uncategorizedGroupsJson(buf[4..], acct, acct_len) catch |err| {
+        setError("wimg_get_uncategorized: query failed: {s}", .{@errorName(err)});
+        fba.allocator().free(buf);
+        return null;
+    } orelse {
+        setError("wimg_get_uncategorized: buffer too small", .{});
+        fba.allocator().free(buf);
+        return null;
+    };
+    const len_bytes: [4]u8 = @bitCast(@as(u32, @intCast(json_len)));
+    @memcpy(buf[0..4], &len_bytes);
+    return buf.ptr;
+}
+
 export fn wimg_get_pending(acct: [*]const u8, acct_len: u32) ?[*]const u8 {
     var database = global_db orelse {
         setError("wimg_get_pending: database not initialized", .{});
@@ -3590,4 +3617,28 @@ test "a booking named after the account holder learns no rule and moves nothing 
     try std.testing.expectEqual(@as(c_int, 0), c.sqlite3_column_int(st.?, 1));
     const v = c.sqlite3_column_text(st.?, 2).?;
     try std.testing.expectEqualStrings("Max Mustermann", v[0..@intCast(c.sqlite3_column_bytes(st.?, 2))]);
+}
+
+test "uncategorised spending grouped by merchant, largest first; a tap sorts the group" {
+    try std.testing.expectEqual(@as(i32, 0), wimg_init(":memory:"));
+    var database = global_db.?;
+    defer wimg_close();
+    database.rememberOwner("Max Mustermann");
+    try database.exec("INSERT INTO transactions (id, date_year, date_month, date_day, description, amount_cents, category) VALUES " ++
+        "('a1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 2026, 12, 2, 'Musterbaeck Filiale 3, Musterstadt DE Karte Nr. 1234 56XX XXXX 7890 Kartenzahlung', -450, 0)," ++
+        "('a2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 2026, 12, 1, 'Musterbaeck Filiale 7, Musterstadt DE Karte Nr. 1234 56XX XXXX 7890 Kartenzahlung', -300, 0)," ++
+        "('b1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 2026, 12, 1, 'Mustermann Max End-to-End-Ref.: nicht angegeben', -35000, 0)," ++
+        "('c1cccccccccccccccccccccccccccccc', 2026, 12, 1, 'Beispiel Erstattung', 2000, 0)," ++
+        "('d1dddddddddddddddddddddddddddddd', 2026, 12, 1, 'Beispielladen, Musterstadt DE Karte Nr. 1234 56XX XXXX 7890 Kartenzahlung', -999, 7);");
+    var buf: [4096]u8 = undefined;
+    const n = (try database.uncategorizedGroupsJson(&buf, null, 0)).?;
+    try std.testing.expectEqualStrings(
+        "[{\"key\":\"id:b1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"title\":\"Mustermann Max\",\"count\":1,\"total\":-350.00,\"id\":\"b1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}," ++
+            "{\"key\":\"MUSTERBAECK\",\"title\":\"Musterbaeck Filiale 3\",\"count\":2,\"total\":-7.50,\"id\":\"a1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]",
+        buf[0..n],
+    );
+    // One tap on the group sorts both.
+    _ = try database.setCategory("a1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 32, 2);
+    const m = (try database.uncategorizedGroupsJson(&buf, null, 0)).?;
+    try std.testing.expect(std.mem.indexOf(u8, buf[0..m], "MUSTERBAECK") == null);
 }

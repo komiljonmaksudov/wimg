@@ -94,6 +94,16 @@ struct RecurringPayment: Codable, Identifiable, Hashable {
     var isOneoff: Bool { oneoff ?? false }
 }
 
+/// Uncategorised spending of one merchant (wimg_get_uncategorized). Giving `id`
+/// a category sorts the whole group.
+struct UncatGroup: Codable, Identifiable, Hashable {
+    let key: String
+    let title: String
+    let count: Int
+    let total: Double
+    let id: String
+}
+
 /// A categorisation rule: a text that, found in a booking, assigns a category.
 struct Rule: Codable, Identifiable, Hashable {
     let id: Int64

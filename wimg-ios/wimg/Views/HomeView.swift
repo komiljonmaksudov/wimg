@@ -46,6 +46,7 @@ struct HomeView: View {
                 switch d {
                 case .fints: FinTSView()
                 case .importFile: ImportView()
+                case .uncategorized: UncategorizedView(account: selectedAccount)
                 }
             }
         }
@@ -78,7 +79,7 @@ struct HomeView: View {
             mode = p?.mode; salary = p?.salary; current = p?.current; income = p?.other_income.first?.id; self.account = account
         }
     }
-    enum HomeDest: Hashable { case fints, importFile }
+    enum HomeDest: Hashable { case fints, importFile, uncategorized }
 
     // MARK: Page
 
@@ -332,6 +333,8 @@ struct HomeView: View {
     }
 
     private func openCategory(_ id: Int) {
+        // Unkategorisiert: sort by merchant, one category each.
+        if id == 0 { path.append(HomeDest.uncategorized); return }
         TxTarget.shared.category = id
         TxTarget.shared.period = selection.txPeriod(salary: salaryMode)
         AppNav.shared.open(.transactions)

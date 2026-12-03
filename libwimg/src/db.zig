@@ -31,6 +31,18 @@ const SCHEMA_VERSION = 1;
 /// SQL condition: the row's account is not hidden ("Konten ein- und ausblenden").
 pub const visible_accounts = "account NOT IN (SELECT id FROM accounts WHERE hidden = 1)";
 
+const UncatGroup = struct {
+    key: [64]u8 = undefined,
+    key_len: u8 = 0,
+    title: [96]u8 = undefined,
+    title_len: u8 = 0,
+    id: [32]u8 = undefined,
+    count: u32 = 0,
+    total: i64 = 0,
+};
+/// Static, not on the stack (iOS GCD threads have 512 KB).
+var uncat_groups: [400]UncatGroup = undefined;
+
 pub const Db = struct {
     handle: *c.sqlite3,
 
@@ -2236,6 +2248,95 @@ pub const Db = struct {
             \\ORDER BY date_year DESC, date_month DESC, date_day DESC, rowid DESC;
         ;
         return self.txnRowsJson(if (has_filter) sql_filtered else sql_all, has_filter, acct_ptr, acct_len, buf, buf_len);
+    }
+
+    /// Uncategorised spending grouped by merchant, largest total first (board
+    /// "Unkategorisiert sortieren"): [{"key","title","count","total","id"}].
+    /// The key is the word `setCategory` learns from, so giving `id` a
+    /// category sorts the whole group. Bookings without one, or whose word is
+    /// the account holder's name, stay on their own ("id:<id>").
+    pub fn uncategorizedGroupsJson(self: *Db, buf: []u8, acct_ptr: ?[*]const u8, acct_len: u32) DbError!?usize {
+        const has_filter = acct_ptr != null and acct_len > 0;
+        const sql_all = "SELECT id, description, amount_cents FROM transactions WHERE category = 0 AND excluded = 0 AND amount_cents < 0 AND " ++
+            visible_accounts ++ " ORDER BY date_year DESC, date_month DESC, date_day DESC, rowid DESC;";
+        const sql_one = "SELECT id, description, amount_cents FROM transactions WHERE category = 0 AND excluded = 0 AND amount_cents < 0 AND account = ?1" ++
+            " ORDER BY date_year DESC, date_month DESC, date_day DESC, rowid DESC;";
+        var st: ?*c.sqlite3_stmt = null;
+        if (c.sqlite3_prepare_v2(self.handle, if (has_filter) sql_one else sql_all, -1, &st, null) != c.SQLITE_OK or st == null) return DbError.PrepareFailed;
+        defer _ = c.sqlite3_finalize(st.?);
+        if (has_filter) _ = c.sqlite3_bind_text(st.?, 1, @ptrCast(acct_ptr.?), @intCast(acct_len), c.SQLITE_STATIC);
+
+        const groups = &uncat_groups;
+        var n: usize = 0;
+        while (c.sqlite3_step(st.?) == c.SQLITE_ROW) {
+            const id_p = c.sqlite3_column_text(st.?, 0) orelse continue;
+            if (c.sqlite3_column_bytes(st.?, 0) != 32) continue;
+            const d_p = c.sqlite3_column_text(st.?, 1) orelse continue;
+            const desc = d_p[0..@intCast(c.sqlite3_column_bytes(st.?, 1))];
+            const cents = c.sqlite3_column_int64(st.?, 2);
+            var key_buf: [64]u8 = undefined;
+            const key: []const u8 = blk: {
+                if (categories.extractKeyword(desc)) |kw| if (kw.len <= key_buf.len - 3 and !self.isOwnerWord(kw)) {
+                    for (kw, 0..) |ch, i| key_buf[i] = std.ascii.toUpper(ch);
+                    break :blk key_buf[0..kw.len];
+                };
+                @memcpy(key_buf[0..3], "id:");
+                @memcpy(key_buf[3..35], id_p[0..32]);
+                break :blk key_buf[0..35];
+            };
+            var g: ?*UncatGroup = null;
+            for (groups[0..n]) |*x| if (std.mem.eql(u8, x.key[0..x.key_len], key)) {
+                g = x;
+                break;
+            };
+            if (g == null) {
+                if (n == groups.len) continue;
+                const x = &groups[n];
+                n += 1;
+                x.* = .{};
+                @memcpy(x.key[0..key.len], key);
+                x.key_len = @intCast(key.len);
+                @memcpy(&x.id, id_p[0..32]);
+                // Title of the newest booking, as the lists show it.
+                var shown: [512]u8 = undefined;
+                const title = booking.displayTitle(booking.unescapeXml(desc, &shown));
+                const tl = @min(title.len, x.title.len);
+                @memcpy(x.title[0..tl], title[0..tl]);
+                x.title_len = @intCast(tl);
+                g = x;
+            }
+            g.?.count += 1;
+            g.?.total += cents;
+        }
+        std.mem.sort(UncatGroup, groups[0..n], {}, struct {
+            fn lt(_: void, a: UncatGroup, b: UncatGroup) bool {
+                return a.total < b.total;
+            }
+        }.lt);
+
+        var pos: usize = 0;
+        const put = struct {
+            fn s(b: []u8, p: *usize, t: []const u8) bool {
+                if (p.* + t.len > b.len) return false;
+                @memcpy(b[p.* .. p.* + t.len], t);
+                p.* += t.len;
+                return true;
+            }
+        }.s;
+        if (!put(buf, &pos, "[")) return null;
+        for (groups[0..n], 0..) |*x, i| {
+            if (i > 0 and !put(buf, &pos, ",")) return null;
+            if (!put(buf, &pos, "{\"key\":\"")) return null;
+            pos += jsonEscapeString(buf[pos..], x.key[0..x.key_len]) orelse return null;
+            if (!put(buf, &pos, "\",\"title\":\"")) return null;
+            pos += jsonEscapeString(buf[pos..], x.title[0..x.title_len]) orelse return null;
+            var num: [96]u8 = undefined;
+            const abs: u64 = @abs(x.total);
+            const tail = std.fmt.bufPrint(&num, "\",\"count\":{d},\"total\":{s}{d}.{d:0>2},\"id\":\"{s}\"}}", .{ x.count, if (x.total < 0) "-" else "", abs / 100, abs % 100, x.id }) catch return null;
+            if (!put(buf, &pos, tail)) return null;
+        }
+        if (!put(buf, &pos, "]")) return null;
+        return pos;
     }
 
     /// Replaces the pending list of one account with what the bank sent now.

@@ -543,6 +543,11 @@ final class LibWimg {
         decodeOrEmpty { withAccountFilter(account) { wimg_get_pending($0, $1) } }
     }
 
+    /// Uncategorised spending by merchant, largest first.
+    static func getUncategorized(account: String?) -> [UncatGroup] {
+        decodeOrEmpty { withAccountFilter(account) { wimg_get_uncategorized($0, $1) } }
+    }
+
     // MARK: - Statement files (MT940 / CAMT)
 
     /// Preview of a statement file; nil when the bytes aren't one (then try CSV).
