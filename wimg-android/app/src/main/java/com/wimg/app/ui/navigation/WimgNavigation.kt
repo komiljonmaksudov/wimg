@@ -83,7 +83,7 @@ import com.wimg.app.ui.theme.WimgMotion
 private const val ONBOARDING_KEY = "wimg_onboarding_done"
 
 /** Routes already rebuilt in the redesign (band + sheet, content under the bar). */
-private val REDESIGNED = setOf("dashboard", "transactions", "tx/{id}", "recurring", "rec/{id}", "settings", "settings/lock", "settings/data", "settings/rules", "settings/accounts", "settings/notifications", "settings/period", "settings/appearance", "manual?id={id}", "settings/sync", "settings/sync/key", "settings/sync/link", "settings/sync/linked", "fints", "fints/add", "fints/{id}?quick={quick}", "import", "dev/bar", "about", "about/news", "about/faq", "about/privacy", "about/licenses", "review")
+private val REDESIGNED = setOf("dashboard", "transactions", "tx/{id}", "recurring", "rec/{id}", "settings", "settings/lock", "settings/data", "settings/rules", "settings/accounts", "settings/notifications", "settings/period", "settings/appearance", "manual?id={id}", "settings/sync", "settings/sync/key", "settings/sync/link", "settings/sync/linked", "fints", "fints/add", "fints/{id}?quick={quick}", "import", "uncategorized", "dev/bar", "about", "about/news", "about/faq", "about/privacy", "about/licenses", "review")
 
 /** Everything the place chip can switch to, in menu order. */
 val PLACES = listOf(
