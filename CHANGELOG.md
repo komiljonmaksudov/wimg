@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.0.5 (2026-12-03)
+
+- docs: plainer 1.0.5 notes and FAQ answers
+- docs: what's new for 1.0.5 and the closed test log
+- fix: Unkategorisiert scrolls behind the floating bar like every other page
+- fix: Unkategorisiert shows the period you tapped, with its total; PayPal without a shop and Klarna purchases no longer sort all their bookings at once
+- feat: tap Unkategorisiert on Übersicht to sort your spending by merchant, one category for all of a merchant's bookings
+- feat: the website's link preview shows today's app with the squirrel
+- feat: after "Gerade keins", Übersicht says why it counts calendar months: "Kein Gehalt seit …"
+- fix: sorting a booking whose text is your own name (a rent standing order) no longer learns a rule from your name
+- feat: banks that still send MT940 show who paid or was paid, as Comdirect's CAMT does
+- feat: the website's demo phone shows today's app: the squirrel in the band, money left until payday, salary and Sparquote below
+- feat: more bookings sorted on their own: words the bank cut in two still match, PayPal shows the shop, about 90 new rules for cafés, bakeries, shops, travel and cash
+- fix: questions at the bottom show in full, with two answers on their own line
+- feat: iOS asks about your salary too: is this your salary, salary is here with its review, extra income
+- docs: FAQ explains when a month starts and what to do when your income changes
+- docs: App Store review log with the open case
+- docs: production access applied for on 2026-12-02
+- docs: closed test log up to 1.0.4 and answers for the production form
+
 ## v1.0.4 (2026-12-01)
 
 - test: CAMT test helper returns static XML, not a stack temporary (failed in ReleaseFast)
