@@ -358,6 +358,134 @@ pub const Db = struct {
         }
     }
 
+    /// Rules shipped after the first set, by version. A database gets each
+    /// batch once (meta key "rules"), whether new or years old; patterns it
+    /// already has are skipped. Brands at 10, plain words at 5.
+    const RULES_VERSION = 2;
+    const rules_v2 = [_]struct { pattern: []const u8, category: u8, priority: u8 }{
+        // Groceries (1)
+        .{ .pattern = "TEGUT", .category = 1, .priority = 10 },
+        .{ .pattern = "GLOBUS", .category = 1, .priority = 10 },
+        .{ .pattern = "MARKTKAUF", .category = 1, .priority = 10 },
+        .{ .pattern = "ALNATURA", .category = 1, .priority = 10 },
+        .{ .pattern = "DENNS BIO", .category = 1, .priority = 10 },
+        .{ .pattern = "AKZENTA", .category = 1, .priority = 10 },
+        .{ .pattern = "BIOMARKT", .category = 1, .priority = 5 },
+        // Dining (2): chains, then words cafés, bakeries and restaurants use
+        .{ .pattern = "BACKWERK", .category = 2, .priority = 10 },
+        .{ .pattern = "COFFEE FELLOWS", .category = 2, .priority = 10 },
+        .{ .pattern = "HANS IM GL", .category = 2, .priority = 10 },
+        .{ .pattern = "STARBUCKS", .category = 2, .priority = 10 },
+        .{ .pattern = "VAPIANO", .category = 2, .priority = 10 },
+        .{ .pattern = "DOMINOS", .category = 2, .priority = 10 },
+        .{ .pattern = "SUBWAY", .category = 2, .priority = 10 },
+        .{ .pattern = "BAECKEREI", .category = 2, .priority = 5 },
+        .{ .pattern = "BÄCKEREI", .category = 2, .priority = 5 },
+        .{ .pattern = "Bäckerei", .category = 2, .priority = 5 },
+        .{ .pattern = "BAKERY", .category = 2, .priority = 5 },
+        .{ .pattern = "CAFE ", .category = 2, .priority = 5 },
+        .{ .pattern = "COFFEE", .category = 2, .priority = 5 },
+        .{ .pattern = "ROASTERY", .category = 2, .priority = 5 },
+        .{ .pattern = "RESTAURANT", .category = 2, .priority = 5 },
+        .{ .pattern = "PIZZA", .category = 2, .priority = 5 },
+        .{ .pattern = "SUSHI", .category = 2, .priority = 5 },
+        .{ .pattern = "BISTRO", .category = 2, .priority = 5 },
+        .{ .pattern = "IMBISS", .category = 2, .priority = 5 },
+        .{ .pattern = "DOENER", .category = 2, .priority = 5 },
+        .{ .pattern = "DÖNER", .category = 2, .priority = 5 },
+        .{ .pattern = "Döner", .category = 2, .priority = 5 },
+        .{ .pattern = "KEBAB", .category = 2, .priority = 5 },
+        // Transport (3)
+        .{ .pattern = "FLIXBUS", .category = 3, .priority = 10 },
+        .{ .pattern = "FLIXTRAIN", .category = 3, .priority = 10 },
+        .{ .pattern = "BOLT.EU", .category = 3, .priority = 10 },
+        .{ .pattern = "MILES MOBILITY", .category = 3, .priority = 10 },
+        .{ .pattern = "TANKSTELLE", .category = 3, .priority = 5 },
+        // Entertainment (6)
+        .{ .pattern = "CINEMA", .category = 6, .priority = 10 },
+        .{ .pattern = "CINESTAR", .category = 6, .priority = 10 },
+        .{ .pattern = "EVENTIM", .category = 6, .priority = 10 },
+        .{ .pattern = "TICKETMASTER", .category = 6, .priority = 10 },
+        .{ .pattern = "STEAMGAMES", .category = 6, .priority = 10 },
+        .{ .pattern = "PLAYSTATION", .category = 6, .priority = 10 },
+        // Shopping (7)
+        .{ .pattern = "UNIQLO", .category = 7, .priority = 10 },
+        .{ .pattern = "DECATHLON", .category = 7, .priority = 10 },
+        .{ .pattern = "PRIMARK", .category = 7, .priority = 10 },
+        .{ .pattern = "TK MAXX", .category = 7, .priority = 10 },
+        .{ .pattern = "DEICHMANN", .category = 7, .priority = 10 },
+        .{ .pattern = "MEDIAMARKT", .category = 7, .priority = 10 },
+        .{ .pattern = "MEDIA MARKT", .category = 7, .priority = 10 },
+        .{ .pattern = "SATURN", .category = 7, .priority = 10 },
+        .{ .pattern = "THALIA", .category = 7, .priority = 10 },
+        .{ .pattern = "HUGENDUBEL", .category = 7, .priority = 10 },
+        .{ .pattern = "BAUHAUS", .category = 7, .priority = 10 },
+        .{ .pattern = "HORNBACH", .category = 7, .priority = 10 },
+        .{ .pattern = "ABOUT YOU", .category = 7, .priority = 10 },
+        .{ .pattern = "EBAY", .category = 7, .priority = 10 },
+        .{ .pattern = "TEMU.COM", .category = 7, .priority = 10 },
+        .{ .pattern = "SHEIN", .category = 7, .priority = 10 },
+        .{ .pattern = "ALIEXPRESS", .category = 7, .priority = 10 },
+        // Health (8)
+        .{ .pattern = "DOCMORRIS", .category = 8, .priority = 10 },
+        .{ .pattern = "KLINIK", .category = 8, .priority = 5 },
+        .{ .pattern = "PRAXIS", .category = 8, .priority = 5 },
+        // Insurance (9)
+        .{ .pattern = "KRANKENVERS", .category = 9, .priority = 10 },
+        .{ .pattern = "BARMER", .category = 9, .priority = 10 },
+        .{ .pattern = "HANSEMERKUR", .category = 9, .priority = 10 },
+        .{ .pattern = "GENERALI", .category = 9, .priority = 10 },
+        // Utilities (5)
+        .{ .pattern = "RUNDFUNK", .category = 5, .priority = 10 },
+        .{ .pattern = "CONGSTAR", .category = 5, .priority = 10 },
+        .{ .pattern = "ABSCHLAG", .category = 5, .priority = 5 },
+        // Cash (12)
+        .{ .pattern = "BARGELDAUSZAHLUNG", .category = 12, .priority = 15 },
+        // Subscriptions (13): above AMAZON's shopping rule
+        .{ .pattern = "AMAZON PRIME", .category = 13, .priority = 12 },
+        .{ .pattern = "APPLE SERVICES", .category = 13, .priority = 10 },
+        .{ .pattern = "YOUTUBE", .category = 13, .priority = 10 },
+        .{ .pattern = "AUDIBLE", .category = 13, .priority = 10 },
+        .{ .pattern = "DAZN", .category = 13, .priority = 10 },
+        .{ .pattern = "OPENAI", .category = 13, .priority = 10 },
+        .{ .pattern = "ANTHROPIC", .category = 13, .priority = 10 },
+        .{ .pattern = "ADOBE", .category = 13, .priority = 10 },
+        // Travel (14)
+        .{ .pattern = "HOSTELWORLD", .category = 14, .priority = 10 },
+        .{ .pattern = "BOOKING.COM", .category = 14, .priority = 10 },
+        .{ .pattern = "AIRBNB", .category = 14, .priority = 10 },
+        .{ .pattern = "MEININGER", .category = 14, .priority = 10 },
+        .{ .pattern = "MOTEL ONE", .category = 14, .priority = 10 },
+        .{ .pattern = "LUFTHANSA", .category = 14, .priority = 10 },
+        .{ .pattern = "EUROWINGS", .category = 14, .priority = 10 },
+        .{ .pattern = "RYANAIR", .category = 14, .priority = 10 },
+        .{ .pattern = "EASYJET", .category = 14, .priority = 10 },
+        .{ .pattern = "HOTEL", .category = 14, .priority = 5 },
+        .{ .pattern = "HOSTEL", .category = 14, .priority = 5 },
+    };
+
+    /// Adds the rules shipped since this database was last opened. Returns how
+    /// many were added (then the caller sorts uncategorised bookings again).
+    pub fn addNewDefaultRules(self: *Db) usize {
+        const have = self.getMetaInt("rules") orelse 1;
+        if (have >= RULES_VERSION) return 0;
+        const sql = "INSERT INTO rules (pattern, category, priority) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM rules WHERE pattern = ?1 COLLATE NOCASE);";
+        var stmt: ?*c.sqlite3_stmt = null;
+        if (c.sqlite3_prepare_v2(self.handle, sql, -1, &stmt, null) != c.SQLITE_OK or stmt == null) return 0;
+        defer _ = c.sqlite3_finalize(stmt.?);
+        const s = stmt.?;
+        var added: usize = 0;
+        for (rules_v2) |rule| {
+            _ = c.sqlite3_reset(s);
+            if (c.sqlite3_bind_text(s, 1, rule.pattern.ptr, @intCast(rule.pattern.len), c.SQLITE_STATIC) != c.SQLITE_OK) continue;
+            if (c.sqlite3_bind_int(s, 2, rule.category) != c.SQLITE_OK) continue;
+            if (c.sqlite3_bind_int(s, 3, rule.priority) != c.SQLITE_OK) continue;
+            if (c.sqlite3_step(s) == c.SQLITE_DONE and c.sqlite3_changes(self.handle) > 0) added += 1;
+        }
+        self.setMeta("rules", std.fmt.comptimePrint("{d}", .{RULES_VERSION})) catch {};
+        return added;
+    }
+
     pub fn close(self: *Db) void {
         _ = c.sqlite3_close(self.handle);
     }
@@ -4251,15 +4379,17 @@ fn jsonFormatTransaction(
     @memcpy(buf[pos .. pos + desc_pre.len], desc_pre);
     pos += desc_pre.len;
 
-    // Escaped description
-    pos += jsonEscapeString(buf[pos..], desc_ptr[0..desc_len]) orelse return null;
+    // Escaped description, XML entities from CAMT decoded ("&amp;" → "&")
+    var shown_buf: [512]u8 = undefined;
+    const shown = booking.unescapeXml(desc_ptr[0..desc_len], &shown_buf);
+    pos += jsonEscapeString(buf[pos..], shown) orelse return null;
 
     // ","title":"…","kind":"…"  — row title and booking type (see booking.zig)
     const title_pre = "\",\"title\":\"";
     if (pos + title_pre.len > buf.len) return null;
     @memcpy(buf[pos .. pos + title_pre.len], title_pre);
     pos += title_pre.len;
-    pos += jsonEscapeString(buf[pos..], booking.displayTitle(desc_ptr[0..desc_len])) orelse return null;
+    pos += jsonEscapeString(buf[pos..], booking.displayTitle(shown)) orelse return null;
     const kind_pre = "\",\"kind\":\"";
     if (pos + kind_pre.len > buf.len) return null;
     @memcpy(buf[pos .. pos + kind_pre.len], kind_pre);

@@ -156,31 +156,37 @@ fn parseEntry(entry: []const u8, account: []const u8, out_txn: *Transaction, pen
             if (dateOrdinal(paid) <= dateOrdinal(out_txn.date) and dateOrdinal(out_txn.date) - dateOrdinal(paid) <= 30) out_txn.date = paid;
         }
     }
-    const desc_trimmed = std.mem.trim(u8, desc, " \t\r\n");
-    const desc_effective = if (desc_trimmed.len > 0) desc_trimmed else "CAMT Buchung";
-    // Strip NUL and other C0 control bytes (see mt940.zig finalizeTxnDescription
-    // for the rationale — same JSONDecoder pitfall).
-    var clean: [256]u8 = undefined;
-    const cap = @min(desc_effective.len, clean.len);
-    var written: usize = 0;
-    var k: usize = 0;
-    while (k < cap) : (k += 1) {
-        const b = desc_effective[k];
-        if (b == 0) continue;
-        if (b < 0x20 and b != '\t' and b != '\n' and b != '\r') continue;
-        clean[written] = b;
-        written += 1;
-    }
+    // Stored as the bank sent it (cut words, "&amp;"): recurring and salary
+    // keys come from this text. Matching bridges the cuts (categories.zig),
+    // the JSON for the apps decodes the entities (booking.unescapeXml).
+    var clean_buf: [256]u8 = undefined;
+    const clean = cleanText(desc, &clean_buf);
     var named: [256]u8 = undefined;
-    const text = withPartyName(entry, is_debit, clean[0..written], &named);
+    const text = withPartyName(entry, is_debit, clean, &named);
     out_txn.description_len = @intCast(parser.toUtf8(&out_txn.description, text));
 
     setCurrency(out_txn, amount.ccy);
     out_txn.category = .uncategorized;
     parser.setAccount(out_txn, account);
     // Hash the raw bytes, not the UTF-8 text (same rule as MT940).
-    out_txn.id = parser.computeHash(out_txn.date, clean[0..written], out_txn.amount_cents, account);
+    out_txn.id = parser.computeHash(out_txn.date, clean, out_txn.amount_cents, account);
     return true;
+}
+
+/// Trimmed, without NUL and other C0 control bytes (see mt940.zig
+/// finalizeTxnDescription: the same JSONDecoder pitfall), never empty.
+fn cleanText(desc: []const u8, out: *[256]u8) []const u8 {
+    const trimmed = std.mem.trim(u8, desc, " \t\r\n");
+    const effective = if (trimmed.len > 0) trimmed else "CAMT Buchung";
+    const cap = @min(effective.len, out.len);
+    var written: usize = 0;
+    for (effective[0..cap]) |b| {
+        if (b == 0) continue;
+        if (b < 0x20 and b != '\t' and b != '\n' and b != '\r') continue;
+        out[written] = b;
+        written += 1;
+    }
+    return out[0..written];
 }
 
 /// The payee (debit) or payer (credit) by name goes in front of the text,
@@ -203,6 +209,8 @@ fn withPartyName(entry: []const u8, is_debit: bool, text: []const u8, out: *[256
     if (name.len == 0) return text;
     if (std.mem.eql(u8, booking.kind(text), "Karte")) return text;
     if (std.ascii.findIgnoreCase(name, "KLARNA") != null) return text;
+    // PayPal too: "Ihr Einkauf bei Apple Services" names the shop.
+    if (std.ascii.findIgnoreCase(name, "PAYPAL") != null) return text;
     const first = name[0 .. std.mem.indexOfScalar(u8, name, ' ') orelse name.len];
     if (text.len >= first.len and std.ascii.eqlIgnoreCase(text[0..first.len], first)) return text;
     const sep = booking.name_sep;
@@ -667,4 +675,24 @@ test "no name in front of card payments, matching texts or Klarna" {
 test "a mixed-case name keeps its space at character 27" {
     const t = try parseOne(camtEntry("CRDT", "50.00", "Stadtwerke Musterstadt Ost Energie GmbH", "123456/789"));
     try std.testing.expectEqualStrings("Stadtwerke Musterstadt Ost Energie GmbH · 123456/789", t.descriptionSlice());
+}
+
+fn ustrdEntry(comptime party: []const u8, comptime lines: []const u8) []const u8 {
+    const xml = comptime "<Document><BkToCstmrStmt><Stmt><Ntry><Amt Ccy=\"EUR\">29.33</Amt><CdtDbtInd>DBIT</CdtDbtInd><BookgDt><Dt>2026-12-01</Dt></BookgDt>" ++
+        "<NtryDtls><TxDtls><RltdPties><Cdtr><Pty><Nm>" ++ party ++ "</Nm></Pty></Cdtr></RltdPties>" ++
+        "<RmtInf>" ++ lines ++ "</RmtInf></TxDtls></NtryDtls></Ntry></Stmt></BkToCstmrStmt></Document>";
+    return xml;
+}
+
+test "the text is stored as the bank sent it (keys and ids stay what they were)" {
+    const lines = "<Ustrd>BEISPIEL Krankenver. AG Versicherun</Ustrd><Ustrd>gsnr. 123456789 &amp; Co</Ustrd>";
+    const t = try parseOne(ustrdEntry("BEISPIEL Krankenver. AG", lines));
+    try std.testing.expectEqualStrings("BEISPIEL Krankenver. AG Versicherun gsnr. 123456789 &amp; Co", t.descriptionSlice());
+}
+
+test "PayPal: no name in front, the shop is the title" {
+    const lines = "<Ustrd>1000000000001/PP.0000.PP/. Beispiel</Ustrd><Ustrd>Shop, Ihr Einkauf bei Beispiel Shop</Ustrd>";
+    const t = try parseOne(ustrdEntry("PAYPAL EUROPE S.A.R.L. ET CIE S.C.A", lines));
+    try std.testing.expectEqualStrings("1000000000001/PP.0000.PP/. Beispiel Shop, Ihr Einkauf bei Beispiel Shop", t.descriptionSlice());
+    try std.testing.expectEqualStrings("Beispiel Shop", booking.displayTitle(t.descriptionSlice()));
 }

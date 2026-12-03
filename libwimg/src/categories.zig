@@ -25,12 +25,61 @@ pub fn matchRules(handle: *c.sqlite3, description: []const u8) Category {
         // A rule on a booking word ("BELASTUNG") would hit every direct debit.
         if (isGenericWord(pat_ptr[0..pat_len])) continue;
 
-        if (containsIgnoreCase(description, pat_ptr[0..pat_len])) {
+        if (matches(description, pat_ptr[0..pat_len])) {
             return Category.fromInt(@intCast(cat_val));
         }
     }
 
     return .uncategorized;
+}
+
+/// Banks cut the purpose text into fixed lines (SEPA: 35 characters) and the
+/// pieces arrive joined by a space, even inside a word: "Versicherun gsnr",
+/// "Apple Se rvices". A pattern of 5+ characters also matches when the text
+/// has such a cut in it: the match starts at a word start, and a space the
+/// pattern doesn't have is skipped only before a lower-case letter (a cut,
+/// not a word gap: "Hans Hellmann" is no SHELL). A space at the pattern's edge
+/// asks for a word end ("CAFE " is not "MCAFEE") and gets no fallback.
+fn matches(description: []const u8, pattern: []const u8) bool {
+    if (containsIgnoreCase(description, pattern)) return true;
+    if (pattern.len < 5 or pattern[0] == ' ' or pattern[pattern.len - 1] == ' ') return false;
+    var start: usize = 0;
+    while (start < description.len) : (start += 1) {
+        if (start > 0 and std.ascii.isAlphanumeric(description[start - 1])) continue;
+        if (matchesAcrossCuts(description[start..], pattern)) return true;
+    }
+    return false;
+}
+
+fn matchesAcrossCuts(text: []const u8, pattern: []const u8) bool {
+    var i: usize = 0;
+    var k: usize = 0;
+    while (k < pattern.len) {
+        if (i >= text.len) return false;
+        if (std.ascii.toLower(text[i]) == std.ascii.toLower(pattern[k])) {
+            i += 1;
+            k += 1;
+        } else if (text[i] == ' ' and k > 0 and i + 1 < text.len and std.ascii.isLower(text[i + 1])) {
+            i += 1; // the bank's cut inside a word
+        } else return false;
+    }
+    return true;
+}
+
+test "matches: words cut by the bank's line breaks" {
+    try std.testing.expect(matches("BEISPIEL Krankenvers. AG Versicherun gsnr. 123456789 Beitrag Zusatzversi cherung", "VERSICHERUNG"));
+    try std.testing.expect(matches("1000000000001/PP.0000.PP/. Apple Se rvices, Ihr Einkauf bei Apple Servi ces", "APPLE SERVICES"));
+    // Word gaps are not cuts.
+    try std.testing.expect(!matches("Hans Hellmann Miete", "SHELL"));
+    try std.testing.expect(!matches("Rente Gutschrift", "TEGUT"));
+    try std.testing.expect(!matches("Ute Gutmann", "TEGUT"));
+    try std.testing.expect(!matches("Hans Heinz", "SHEIN"));
+    try std.testing.expect(!matches("Mie Tellmann", "MIETE"));
+    // Short patterns only as written: "KI NO" is not a cinema.
+    try std.testing.expect(!matches("Taxi KI NO 5", "KINO"));
+    // A space at the edge asks for a word end.
+    try std.testing.expect(!matches("MCAFEE LTD", "CAFE "));
+    try std.testing.expect(matches("Cafe 23, Wuppertal DE Karte Nr. 1234", "CAFE "));
 }
 
 /// Case-insensitive substring search (ASCII only).

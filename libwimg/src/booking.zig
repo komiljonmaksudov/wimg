@@ -54,6 +54,18 @@ fn cardMerchant(text: []const u8) ?[]const u8 {
     return if (name.len == 0) null else name;
 }
 
+/// PayPal: "1000000000001/PP.0000.PP/. Apple Services, Ihr Einkauf bei Apple
+/// Services". The shop is what follows "Ihr Einkauf bei" ("Your purchase at").
+fn paypalShop(text: []const u8) ?[]const u8 {
+    const markers = [_][]const u8{ "Ihr Einkauf bei ", "Your purchase at " };
+    for (markers) |m| {
+        const i = std.ascii.findIgnoreCase(text, m) orelse continue;
+        const shop = std.mem.trim(u8, text[i + m.len ..], " ,.");
+        if (shop.len > 0) return shop;
+    }
+    return null;
+}
+
 /// Pending card payments (CAMT, Comdirect) end with the payment time:
 /// "EDK*EDEKA Musterladen Musterstadt DEU    20 26-11-16T19:08:03" (the bank
 /// may break the year with a space). Returns the text without it.
@@ -102,15 +114,54 @@ pub fn stripPrefix(text: []const u8) []const u8 {
 
 /// Row title: the text after the booking type, trimmed. Never empty.
 pub fn displayTitle(text: []const u8) []const u8 {
-    if (std.mem.indexOf(u8, text, name_sep)) |i| if (i > 0) return text[0..i];
-    var base = if (match(text)) |m| m.rest else std.mem.trim(u8, text, " ");
+    var body = text;
+    if (std.mem.indexOf(u8, text, name_sep)) |i| if (i > 0) {
+        // PayPal's name says nothing; the text names the shop (bookings
+        // stored before the parser left PayPal's name out).
+        if (std.ascii.findIgnoreCase(text[0..i], "PAYPAL") == null) return text[0..i];
+        body = text[i + name_sep.len ..];
+    };
+    var base = if (match(body)) |m| m.rest else std.mem.trim(u8, body, " ");
     // The SEPA reference tail ("Purchase at Hetzner End-to-End-Ref.: …").
     if (std.ascii.findIgnoreCase(base, " End-to-End-Ref")) |i| if (i > 0) {
         base = std.mem.trimEnd(u8, base[0..i], " ");
     };
     if (cardMerchant(base)) |name| return name;
+    if (paypalShop(base)) |shop| return shop;
     if (base.len == 0) return text;
     return stripTrailingTime(base);
+}
+
+/// The five XML entities back to their characters ("akzenta GmbH &amp; Co.KG"
+/// as the bank's CAMT carries it). For text shown in the apps only: the stored
+/// text keeps them, so ids and recurring keys don't change.
+pub fn unescapeXml(text: []const u8, out: []u8) []const u8 {
+    const entities = [_]struct { e: []const u8, ch: u8 }{
+        .{ .e = "&amp;", .ch = '&' },  .{ .e = "&lt;", .ch = '<' },    .{ .e = "&gt;", .ch = '>' },
+        .{ .e = "&quot;", .ch = '"' }, .{ .e = "&apos;", .ch = '\'' },
+    };
+    var n: usize = 0;
+    var i: usize = 0;
+    outer: while (i < text.len and n < out.len) {
+        if (text[i] == '&') for (entities) |en| {
+            if (std.mem.startsWith(u8, text[i..], en.e)) {
+                out[n] = en.ch;
+                n += 1;
+                i += en.e.len;
+                continue :outer;
+            }
+        };
+        out[n] = text[i];
+        n += 1;
+        i += 1;
+    }
+    return out[0..n];
+}
+
+test "unescapeXml" {
+    var b: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("akzenta GmbH & Co.KG <x>", unescapeXml("akzenta GmbH &amp; Co.KG &lt;x&gt;", &b));
+    try std.testing.expectEqualStrings("Tom & Jerry &x", unescapeXml("Tom & Jerry &x", &b));
 }
 
 /// Booking type label ("Lastschrift", "Karte", …), or "" when there is none
@@ -176,4 +227,12 @@ test "a name in front is the title; the rest stays for keys" {
     try std.testing.expectEqualStrings("022L000000/00000/0000 26.11.26-30.11.26", withoutName(d));
     try std.testing.expectEqualStrings("REWE", withoutName("REWE"));
     try std.testing.expectEqualStrings("Purchase at Beispiel", displayTitle("Purchase at Beispiel End-to-End-Ref.: 123456"));
+}
+
+test "PayPal shows the shop" {
+    try std.testing.expectEqualStrings("Apple Services", displayTitle("1000000000001/PP.0000.PP/. Apple Services, Ihr Einkauf bei Apple Services End-to-End-Ref.: 1000000000001"));
+    // Stored with PayPal's name in front (before the parser left it out).
+    try std.testing.expectEqualStrings("Beispiel Shop GmbH", displayTitle("PAYPAL EUROPE S.A.R.L. ET CIE S.C.A · 1000000000002/. Beispiel Shop GmbH, Ihr Einkauf bei Beispiel Shop GmbH"));
+    // Other names in front stay the title.
+    try std.testing.expectEqualStrings("MUSTER GMBH", displayTitle("MUSTER GMBH · Rechnung 4711"));
 }

@@ -91,6 +91,8 @@ export fn wimg_init(path: [*:0]const u8) i32 {
     // Rules learned from a booking word ("BELASTUNG") filed whole kinds of
     // bookings into one category: undo them, then sort those bookings again.
     if (global_db.?.dropGenericLearnedRules() > 0) _ = wimg_auto_categorize();
+    // Rules shipped with a new version: sort the uncategorised bookings with them.
+    if (global_db.?.addNewDefaultRules() > 0) _ = wimg_auto_categorize();
 
     return 0;
 }
@@ -3538,4 +3540,30 @@ test "start-up drops a learned rule on a booking word and sorts its bookings aga
     try std.testing.expectEqual(@as(c_int, 0), c.sqlite3_column_int(st.?, 0));
     try std.testing.expectEqual(@as(c_int, 0), c.sqlite3_column_int(st.?, 1));
     wimg_close();
+}
+
+test "an older database gets the new rules once, and its bookings are sorted with them" {
+    try std.testing.expectEqual(@as(i32, 0), wimg_init(":memory:"));
+    const c = @import("sqlite_c.zig");
+    var database = global_db.?;
+    defer wimg_close();
+    // A new database already has them.
+    try std.testing.expectEqual(@as(usize, 0), database.addNewDefaultRules());
+    // Pretend it was made with the first set only.
+    try database.exec("DELETE FROM rules WHERE pattern IN ('BACKWERK', 'KRANKENVERS'); UPDATE meta SET value = '1' WHERE key = 'rules';");
+    try database.exec("INSERT INTO transactions (id, date_year, date_month, date_day, description, amount_cents, category) VALUES " ++
+        "('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 2026, 12, 1, 'BackWerk Musterstadt, Musterstadt DE Karte Nr. 1234 56XX XXXX 7890 Kartenzahlung', -1110, 0)," ++
+        "('cccccccccccccccccccccccccccccccc', 2026, 12, 1, 'BEISPIEL Krankenvers. AG Versicherun gsnr. 123456789 Beitrag', -2933, 0)," ++
+        "('dddddddddddddddddddddddddddddddd', 2026, 12, 1, 'BackWerk Musterstadt, Musterstadt DE Karte Nr. 1234 56XX XXXX 7890 Kartenzahlung', -500, 6);");
+    try std.testing.expectEqual(@as(usize, 2), database.addNewDefaultRules());
+    try std.testing.expectEqual(@as(usize, 0), database.addNewDefaultRules());
+    _ = wimg_auto_categorize();
+    var st: ?*c.sqlite3_stmt = null;
+    _ = c.sqlite3_prepare_v2(database.handle, "SELECT category FROM transactions ORDER BY id;", -1, &st, null);
+    defer _ = c.sqlite3_finalize(st.?);
+    const want = [_]c_int{ 2, 9, 6 }; // dining, insurance (cut word), the user's own choice kept
+    for (want) |w| {
+        try std.testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(st.?));
+        try std.testing.expectEqual(w, c.sqlite3_column_int(st.?, 0));
+    }
 }
