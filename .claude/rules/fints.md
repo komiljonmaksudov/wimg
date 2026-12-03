@@ -159,7 +159,8 @@ Audience: engineers touching `libwimg/src/fints.zig`, `root.zig`, `mt940.zig`, `
 - `camt.zig` puts the name in front as `NAME · text` (`booking.name_sep`) when the
   text doesn't start with it, isn't a card payment and the name isn't Klarna. Ids
   hash the text alone; recurring/salary keys skip the name (`booking.withoutName`).
-  MT940 (`?32`/`?33`) still drops the name when there is a purpose text.
+- MT940 does the same since 2026-12-03: `?32` + `?33` (a full 27-character `?32`
+  continues in `?33` without a space) in front via `booking.withName`, same rules.
 
 ## CAMT Fallback
 

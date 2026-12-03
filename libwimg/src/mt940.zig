@@ -1,6 +1,7 @@
 const std = @import("std");
 const types = @import("types.zig");
 const parser = @import("parser.zig");
+const booking = @import("booking.zig");
 
 const Transaction = types.Transaction;
 const Date = types.Date;
@@ -306,7 +307,35 @@ fn finalizeTxnDescription(maybe_txn: ?*Transaction, field86: []const u8, account
     // The id hashes the bank's raw bytes (as always); the stored text is UTF-8
     // (FinTS sends ISO-8859-1).
     txn.id = parser.computeHash(txn.date, clean[0..written], txn.amount_cents, account);
-    txn.description_len = @intCast(parser.toUtf8(&txn.description, clean[0..written]));
+    // Who paid or was paid (?32 + ?33, 27-character pieces) in front, as CAMT
+    // does: "MUSTERAMT · 012X345678/…". The id above stays the text's.
+    var name_buf: [64]u8 = undefined;
+    var named: [256]u8 = undefined;
+    const text = booking.withName(partyName(field86, &name_buf), clean[0..written], &named);
+    txn.description_len = @intCast(parser.toUtf8(&txn.description, text));
+}
+
+/// ?32 and ?33 (the name, cut into 27-character pieces) as one name: a full
+/// ?32 continues in ?33 without a space ("…ARBEIT-S" + "ERVICE-HAUS").
+fn partyName(field86: []const u8, out: *[64]u8) []const u8 {
+    const a = std.mem.trim(u8, extractSubfield(field86, 32), " ");
+    const b = std.mem.trim(u8, extractSubfield(field86, 33), " ");
+    var n: usize = 0;
+    for (a) |ch| {
+        if (n == out.len or ch < 0x20) break;
+        out[n] = ch;
+        n += 1;
+    }
+    if (b.len > 0 and n > 0 and n < out.len and extractSubfield(field86, 32).len < 27) {
+        out[n] = ' ';
+        n += 1;
+    }
+    for (b) |ch| {
+        if (n == out.len or ch < 0x20) break;
+        out[n] = ch;
+        n += 1;
+    }
+    return std.mem.trim(u8, out[0..n], " ");
 }
 
 /// Extract SVWZ+ content from structured :86: field.
@@ -640,4 +669,43 @@ test "parseMt940 supports optional funds code in :61:" {
     const result = parseMt940(mt940_funds_code, "Test", &txns);
     try std.testing.expectEqual(@as(u32, 1), result.count);
     try std.testing.expectEqual(@as(i64, -1250), txns[0].amount_cents);
+}
+
+test "the payer's name from ?32/?33 goes in front; the id stays the text's" {
+    const doc =
+        \\:20:STARTUMS
+        \\:25:20041133/1234567890
+        \\:28C:0/1
+        \\:60F:C260301EUR5000,00
+        \\:61:2611300130C265,35NMSC
+        \\:86:166?00GUTSCHRIFT?20012X345678/12345/6789 26.1?2111.26-30.11.26?32MUSTERAMT FUER BEISPIEL-SER?33VICE-HAUS
+        \\:61:2611300130D350,00NMSC
+        \\:86:116?00UEBERWEISUNG?20Miete Dezember?32Beispiel Vermieter
+        \\:61:2611300130D12,50NMSC
+        \\:86:106?00KARTENZAHLUNG?20SVWZ+REWE SAGT DANKE 12345?32REWE Markt GmbH
+        \\:62F:C260305EUR8487,50
+        \\-
+    ;
+    var txns: [10]Transaction = undefined;
+    const r = parseMt940(doc, "Comdirect", &txns);
+    try std.testing.expectEqual(@as(u32, 3), r.count);
+    try std.testing.expectEqualStrings("MUSTERAMT FUER BEISPIEL-SERVICE-HAUS · 012X345678/12345/6789 26.1 11.26-30.11.26", txns[0].descriptionSlice());
+    try std.testing.expectEqualStrings("MUSTERAMT FUER BEISPIEL-SERVICE-HAUS", booking.displayTitle(txns[0].descriptionSlice()));
+    try std.testing.expectEqualStrings("Beispiel Vermieter · Miete Dezember", txns[1].descriptionSlice());
+    // The text already names the shop.
+    try std.testing.expectEqualStrings("REWE SAGT DANKE 12345", txns[2].descriptionSlice());
+    // Same id as without the name.
+    const plain =
+        \\:20:STARTUMS
+        \\:25:20041133/1234567890
+        \\:28C:0/1
+        \\:60F:C260301EUR5000,00
+        \\:61:2611300130D350,00NMSC
+        \\:86:116?00UEBERWEISUNG?20Miete Dezember
+        \\:62F:C260305EUR8487,50
+        \\-
+    ;
+    var p: [1]Transaction = undefined;
+    _ = parseMt940(plain, "Comdirect", &p);
+    try std.testing.expectEqualStrings(&p[0].id, &txns[1].id);
 }

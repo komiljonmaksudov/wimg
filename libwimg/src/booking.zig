@@ -100,6 +100,25 @@ fn stripTrailingTime(text: []const u8) []const u8 {
 /// parser put the name in front ("BUNDESAGENTUR FÜR ARBEIT · 022L582871/…").
 pub const name_sep = " · ";
 
+/// "NAME · text" when the text alone doesn't say who it is (CAMT RltdPties,
+/// MT940 ?32/?33). Left out for card payments (the text names the shop), when
+/// the text already starts with the name, and for payment services in between
+/// (Klarna, PayPal: "Purchase at Hetzner", "Ihr Einkauf bei …" say more).
+pub fn withName(name: []const u8, text: []const u8, out: []u8) []const u8 {
+    if (name.len == 0) return text;
+    if (std.mem.eql(u8, kind(text), "Karte")) return text;
+    if (std.ascii.findIgnoreCase(name, "KLARNA") != null) return text;
+    if (std.ascii.findIgnoreCase(name, "PAYPAL") != null) return text;
+    const first = name[0 .. std.mem.indexOfScalar(u8, name, ' ') orelse name.len];
+    if (text.len >= first.len and std.ascii.eqlIgnoreCase(text[0..first.len], first)) return text;
+    if (name.len + name_sep.len >= out.len) return text;
+    @memcpy(out[0..name.len], name);
+    @memcpy(out[name.len .. name.len + name_sep.len], name_sep);
+    const rest = @min(text.len, out.len - name.len - name_sep.len);
+    @memcpy(out[name.len + name_sep.len .. name.len + name_sep.len + rest], text[0..rest]);
+    return out[0 .. name.len + name_sep.len + rest];
+}
+
 /// The bank's text without a name the parser put in front. Recurring and
 /// salary keys come from this, so they stay what they were before names.
 pub fn withoutName(text: []const u8) []const u8 {

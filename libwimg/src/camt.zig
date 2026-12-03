@@ -206,20 +206,7 @@ fn withPartyName(entry: []const u8, is_debit: bool, text: []const u8, out: *[256
     const raw = extractTagText(rp[s..e], "Nm") orelse return text;
     var nb: [160]u8 = undefined;
     const name = cleanName(raw, &nb);
-    if (name.len == 0) return text;
-    if (std.mem.eql(u8, booking.kind(text), "Karte")) return text;
-    if (std.ascii.findIgnoreCase(name, "KLARNA") != null) return text;
-    // PayPal too: "Ihr Einkauf bei Apple Services" names the shop.
-    if (std.ascii.findIgnoreCase(name, "PAYPAL") != null) return text;
-    const first = name[0 .. std.mem.indexOfScalar(u8, name, ' ') orelse name.len];
-    if (text.len >= first.len and std.ascii.eqlIgnoreCase(text[0..first.len], first)) return text;
-    const sep = booking.name_sep;
-    if (name.len + sep.len >= out.len) return text;
-    @memcpy(out[0..name.len], name);
-    @memcpy(out[name.len .. name.len + sep.len], sep);
-    const rest = @min(text.len, out.len - name.len - sep.len);
-    @memcpy(out[name.len + sep.len .. name.len + sep.len + rest], text[0..rest]);
-    return out[0 .. name.len + sep.len + rest];
+    return booking.withName(name, text, out);
 }
 
 /// XML entities decoded, whitespace runs made one space. Comdirect also cuts
