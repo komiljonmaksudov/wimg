@@ -359,14 +359,25 @@ class Component extends DCLogic {
         amount: amt(t.cents), color: pend ? 'var(--text3)' : t.cents > 0 ? 'var(--pos)' : 'var(--text)',
       });
       const pending = cur ? D.pending : [];
+      // Gehaltsmonat, as the app shows it with demo data: the salary comes on
+      // the 1st, so a period is the calendar month. The running one has the
+      // squirrel in a ring of the days left (img/squirrel-band.svg: November,
+      // the 12th), the Sparquote moves into the row below.
+      const left = dim(y, m) - TD + 1;
+      const salary = S.rows.filter((t) => t.cat === 10).reduce((a, t) => Math.max(a, t.cents), 0);
+      const range = dayMonth(1, m) + ' – ' + dayMonth(dim(y, m), m);
       v.home = {
-        over: 'Verfügbar im ' + MONTHS[m - 1], w, c,
+        over: cur ? 'Noch verfügbar bis zum Gehalt' : 'Gehaltsmonat ' + range, w, c,
         color: avail > 0 ? 'var(--bandPos)' : avail < 0 ? 'var(--bandNeg)' : '#fff',
-        sub: cur ? S.count + ' Umsätze bis ' + dayMonth(TD, m) : S.count + ' Umsätze',
-        ring, pct: pct + ' %', dash: (241.9 * Math.max(0, Math.min(100, pct)) / 100).toFixed(1) + ' 241.9',
-        inc: amt(S.income), out: amt(-S.expenses), perDay: amt(Math.round(S.expenses / Math.max(1, days)), false),
+        sub: cur ? (avail > 0 ? 'noch ' + left + ' Tage · ' + amt(Math.round(avail / left), false) + ' pro Tag' : 'noch ' + left + ' Tage') : S.count + ' Umsätze',
+        squirrel: cur && y === TY && m === TM, ring: !cur && ring, pct: pct + ' %', dash: (241.9 * Math.max(0, Math.min(100, pct)) / 100).toFixed(1) + ' 241.9',
+        s1: cur ? 'Gehalt 1.' + m + '.' : 'Einnahmen', v1: cur ? amt(salary || S.income) : amt(S.income),
+        s2: cur ? 'Seitdem' : 'Ausgaben', v2: amt(-S.expenses),
+        s3: cur ? 'Sparquote' : 'Ausgaben/Tag', v3: cur ? (ring ? pct + ' %' : '–') : amt(Math.round(S.expenses / Math.max(1, days)), false),
+        stand: cur ? 'Stand heute, 06:12 · Musterbank' : '',
+        catTitle: cur ? 'Ausgaben seit dem Gehalt' : 'Ausgaben nach Kategorie',
         hasCats: cats.length > 0, noCats: cats.length === 0,
-        cmp: hasPrev ? (s.compare === 'prev' ? 'vs. ' + MONTHS[pm - 1] : s.compare === 'avg' ? 'vs. Ø 3 Monate' : 'vs. ' + SHORT[m - 1] + ' ' + (y - 1)) : '',
+        cmp: hasPrev && cur ? 'vs. davor' : hasPrev ? (s.compare === 'prev' ? 'vs. ' + MONTHS[pm - 1] : s.compare === 'avg' ? 'vs. Ø 3 Monate' : 'vs. ' + SHORT[m - 1] + ' ' + (y - 1)) : '',
         bar: cats.map((id) => ({ flex: Math.max(0.004, S.by[id] / total).toFixed(4), color: catBar(P, id) })),
         cats: cats.map((id) => {
           const p = Math.round(S.by[id] / total * 100);
@@ -699,7 +710,8 @@ class Component extends DCLogic {
       // Page chip next to the place chip.
       b.hasRing = false; b.hasText = false; b.hasIcon = false;
       if (route === 'home') {
-        const cur = s.hy === TY && s.hm === TM, days = dim(s.hy, s.hm), left = days - TD;
+        // Days left with today, as the app counts them (same number as the band).
+        const cur = s.hy === TY && s.hm === TM, days = dim(s.hy, s.hm), left = days - TD + 1;
         const f = cur ? left / days : 1;
         b.hasRing = true; b.ringText = cur ? String(left) : SHORT[s.hm - 1]; b.ringSize = b.ringText.length > 2 ? '10px' : '12px';
         b.ringDash = (97.4 * f).toFixed(1) + ' 97.4';

@@ -9,17 +9,19 @@
         <div class="w-hero xl" style="color: {{home.color}}">{{home.w}}<span class="c">{{home.c}}</span></div>
         <div class="w-desc bs">{{home.sub}}</div>
       </div>
+      <sc-if value="{{home.squirrel}}"><img class="w-squirrel" src="img/squirrel-band.svg" width="96" height="96" alt="" aria-hidden="true"></sc-if>
       <sc-if value="{{home.ring}}"><div class="w-save" role="img" aria-label="Sparquote {{home.pct}}"><svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="38.5" class="trk"></circle><circle cx="42" cy="42" r="38.5" class="arc" stroke-dasharray="{{home.dash}}" transform="rotate(-90 42 42)"></circle></svg><div class="lbl" aria-hidden="true"><b>{{home.pct}}</b><span>Sparquote</span></div></div></sc-if>
     </div>
     <div class="w-stats">
-      <div><span>Einnahmen</span><b style="color: var(--bandPos)">{{home.inc}}</b></div>
-      <div><span>Ausgaben</span><b>{{home.out}}</b></div>
-      <div><span>Ausgaben/Tag</span><b>{{home.perDay}}</b></div>
+      <div><span>{{home.s1}}</span><b style="color: var(--bandPos)">{{home.v1}}</b></div>
+      <div><span>{{home.s2}}</span><b>{{home.v2}}</b></div>
+      <div><span>{{home.s3}}</span><b>{{home.v3}}</b></div>
     </div>
+    <sc-if value="{{home.stand}}"><div class="w-desc bs mt10">{{home.stand}}</div></sc-if>
   </div>
   <div class="w-sheet"><div class="w-scroll p20">
     <sc-if value="{{home.hasCats}}">
-      <div class="w-sechead"><span class="t">Ausgaben nach Kategorie</span><span class="w-caption">{{home.cmp}}</span></div>
+      <div class="w-sechead"><span class="t">{{home.catTitle}}</span><span class="w-caption">{{home.cmp}}</span></div>
       <div class="w-stack" role="img" aria-label="Anteile der Kategorien"><sc-for list="{{home.bar}}" as="b"><i style="flex: {{b.flex}} 1 0; background: {{b.color}}"></i></sc-for></div>
       <sc-for list="{{home.cats}}" as="c"><button class="w-catrow" onclick="{{c.open}}">
         <span class="w-tile s34" style="background: {{c.bg}}; color: {{c.fg}}"><svg class="ic" width="19" height="19" viewBox="0 0 24 24"><path d="{{c.icon}}"></path></svg></span>
