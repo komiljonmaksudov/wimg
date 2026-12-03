@@ -656,7 +656,7 @@ test "no name in front of card payments, matching texts or Klarna" {
     const same = try parseOne(camtEntry("DBIT", "29.33", "BEISPIEL VERSICHERUNG AG", "BEISPIEL Vers. AG Beitrag 12/2026"));
     try std.testing.expectEqualStrings("BEISPIEL Vers. AG Beitrag 12/2026", same.descriptionSlice());
     const klarna = try parseOne(camtEntry("DBIT", "10.11", "KLARNA BANK AB", "Purchase at Beispiel Hosting End-to-End-Ref.: 123"));
-    try std.testing.expectEqualStrings("Purchase at Beispiel Hosting", booking.displayTitle(klarna.descriptionSlice()));
+    try std.testing.expectEqualStrings("Beispiel Hosting", booking.displayTitle(klarna.descriptionSlice()));
 }
 
 test "a mixed-case name keeps its space at character 27" {

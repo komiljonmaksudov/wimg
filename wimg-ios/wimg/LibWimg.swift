@@ -544,8 +544,9 @@ final class LibWimg {
     }
 
     /// Uncategorised spending by merchant, largest first.
-    static func getUncategorized(account: String?) -> [UncatGroup] {
-        decodeOrEmpty { withAccountFilter(account) { wimg_get_uncategorized($0, $1) } }
+    static func getUncategorized(account: String?, from: String? = nil, to: String? = nil) -> [UncatGroup] {
+        func ymd(_ iso: String?) -> UInt32 { UInt32(iso?.replacingOccurrences(of: "-", with: "") ?? "") ?? 0 }
+        return decodeOrEmpty { withAccountFilter(account) { wimg_get_uncategorized($0, $1, ymd(from), ymd(to)) } }
     }
 
     // MARK: - Statement files (MT940 / CAMT)

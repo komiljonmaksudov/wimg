@@ -7,12 +7,17 @@ import WimgI18n
 /// group's newest booking).
 struct UncategorizedView: View {
     let account: String?
+    /// The period Übersicht showed (nil: all time); the list adds up to its row.
+    var period: TxPeriod? = nil
+    /// At most this many merchants; the rest are in "Alle Umsätze ohne Kategorie".
+    private let maxRows = 100
 
     @State private var groups: [UncatGroup]?
     @State private var open: UncatGroup?
 
     var body: some View {
         BandScreen(title: L("Unkategorisiert"), pushed: true) {
+            if let period { Text(period.label).wimgStyle(WimgType.bandOver).foregroundStyle(Wimg.bandSub) }
             Text(L("Eine Kategorie gilt für alle Umsätze dieses Händlers, auch für neue."))
                 .wimgStyle(WimgType.desc).foregroundStyle(Wimg.bandSub)
         } sheet: {
@@ -20,9 +25,10 @@ struct UncategorizedView: View {
                 if groups.isEmpty {
                     QuietLine(text: L("Alle Ausgaben haben eine Kategorie."))
                 } else {
-                    GroupLabel(text: groups.count == 1 ? L("1 Händler ohne Kategorie") : L("%d Händler ohne Kategorie", groups.count))
+                    GroupLabel(text: (groups.count == 1 ? L("1 Händler ohne Kategorie") : L("%d Händler ohne Kategorie", groups.count))
+                        + " · " + amountText(abs(groups.reduce(0) { $0 + $1.total }), showPlus: false))
                     WimgGroup {
-                        ForEach(Array(groups.enumerated()), id: \.element.key) { i, g in
+                        ForEach(Array(groups.prefix(maxRows).enumerated()), id: \.element.key) { i, g in
                             if i > 0 { RowDivider() }
                             WimgRow(title: g.title, desc: g.count == 1 ? L("1 Umsatz") : L("%d Umsätze", g.count),
                                     chevron: true, action: { open = g }) {
@@ -51,8 +57,8 @@ struct UncategorizedView: View {
     }
 
     private func load() async {
-        let acct = account
-        groups = await Task.detached { LibWimg.getUncategorized(account: acct) }.value
+        let acct = account, from = period?.from, to = period?.to
+        groups = await Task.detached { LibWimg.getUncategorized(account: acct, from: from, to: to) }.value
     }
 
     private func sort(_ g: UncatGroup, _ category: Int) {
@@ -68,7 +74,7 @@ struct UncategorizedView: View {
 
     private func showAll() {
         TxTarget.shared.category = 0
-        TxTarget.shared.period = nil
+        TxTarget.shared.period = period
         AppNav.shared.open(.transactions)
     }
 }

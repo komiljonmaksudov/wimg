@@ -131,8 +131,9 @@ const uint8_t *wimg_get_transactions_filtered(const uint8_t *acct, uint32_t acct
    shape as wimg_get_transactions_filtered; device-only, never counted in totals. */
 const uint8_t *wimg_get_pending(const uint8_t *acct, uint32_t acct_len);
 /* Uncategorised spending grouped by merchant, largest first:
-   [{"key","title","count","total","id"}]; setting `id`'s category sorts the group. */
-const uint8_t *wimg_get_uncategorized(const uint8_t *acct, uint32_t acct_len);
+   [{"key","title","count","total","id"}]; setting `id`'s category sorts the group.
+   from_ymd/to_ymd: YYYYMMDD, inclusive, 0 = open. */
+const uint8_t *wimg_get_uncategorized(const uint8_t *acct, uint32_t acct_len, uint32_t from_ymd, uint32_t to_ymd);
 
 // Get summary filtered by account.
 const uint8_t *wimg_get_summary_filtered(uint32_t year, uint32_t month, const uint8_t *acct, uint32_t acct_len);

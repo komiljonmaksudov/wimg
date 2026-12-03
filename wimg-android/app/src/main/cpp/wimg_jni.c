@@ -11,7 +11,7 @@ extern const uint8_t *wimg_get_error(void);
 extern const uint8_t *wimg_get_transactions(void);
 extern const uint8_t *wimg_get_transactions_filtered(const uint8_t *acct, uint32_t acct_len);
 extern const uint8_t *wimg_get_pending(const uint8_t *acct, uint32_t acct_len);
-extern const uint8_t *wimg_get_uncategorized(const uint8_t *acct, uint32_t acct_len);
+extern const uint8_t *wimg_get_uncategorized(const uint8_t *acct, uint32_t acct_len, uint32_t from_ymd, uint32_t to_ymd);
 extern int32_t wimg_set_category(const uint8_t *id, uint32_t id_len, uint8_t category);
 extern int32_t wimg_set_excluded(const uint8_t *id, uint32_t id_len, uint8_t excluded);
 extern int32_t wimg_auto_categorize(void);
@@ -122,10 +122,10 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeGetPending)(JNIEnv *env, jobject obj, jst
     return ptr_to_jstring(env, ptr);
 }
 
-JNIEXPORT jstring JNICALL JNI_FN(nativeGetUncategorized)(JNIEnv *env, jobject obj, jstring acct) {
+JNIEXPORT jstring JNICALL JNI_FN(nativeGetUncategorized)(JNIEnv *env, jobject obj, jstring acct, jint from, jint to) {
     const char *a = (*env)->GetStringUTFChars(env, acct, NULL);
     jsize alen = (*env)->GetStringUTFLength(env, acct);
-    const uint8_t *ptr = wimg_get_uncategorized((const uint8_t *)a, alen);
+    const uint8_t *ptr = wimg_get_uncategorized((const uint8_t *)a, alen, (uint32_t)from, (uint32_t)to);
     (*env)->ReleaseStringUTFChars(env, acct, a);
     return ptr_to_jstring(env, ptr);
 }

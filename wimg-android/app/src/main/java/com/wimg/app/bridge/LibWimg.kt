@@ -65,8 +65,9 @@ object LibWimg {
     }
 
     /** Uncategorised spending by merchant, largest first. Giving [UncatGroup.id] a category sorts the group. */
-    fun getUncategorized(account: String?): List<UncatGroup> = lock.withLock {
-        val str = WimgJni.nativeGetUncategorized(account ?: "") ?: return emptyList()
+    fun getUncategorized(account: String?, from: String? = null, to: String? = null): List<UncatGroup> = lock.withLock {
+        fun ymd(iso: String?) = iso?.replace("-", "")?.toIntOrNull() ?: 0
+        val str = WimgJni.nativeGetUncategorized(account ?: "", ymd(from), ymd(to)) ?: return emptyList()
         runCatching { json.decodeFromString<List<UncatGroup>>(str) }.getOrDefault(emptyList())
     }
 

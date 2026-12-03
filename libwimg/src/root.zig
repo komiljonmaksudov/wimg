@@ -1382,7 +1382,7 @@ export fn wimg_get_transactions_filtered(acct: [*]const u8, acct_len: u32) ?[*]c
 /// Uncategorised spending grouped by merchant, largest first:
 /// [{"key","title","count","total","id"}]. `wimg_set_category(id, …)` sorts
 /// the whole group (same keyword).
-export fn wimg_get_uncategorized(acct: [*]const u8, acct_len: u32) ?[*]const u8 {
+export fn wimg_get_uncategorized(acct: [*]const u8, acct_len: u32, from_ymd: u32, to_ymd: u32) ?[*]const u8 {
     var database = global_db orelse {
         setError("wimg_get_uncategorized: database not initialized", .{});
         return null;
@@ -1392,7 +1392,7 @@ export fn wimg_get_uncategorized(acct: [*]const u8, acct_len: u32) ?[*]const u8 
         setError("wimg_get_uncategorized: failed to allocate buffer", .{});
         return null;
     };
-    const json_len = database.uncategorizedGroupsJson(buf[4..], acct, acct_len) catch |err| {
+    const json_len = database.uncategorizedGroupsJson(buf[4..], acct, acct_len, from_ymd, to_ymd) catch |err| {
         setError("wimg_get_uncategorized: query failed: {s}", .{@errorName(err)});
         fba.allocator().free(buf);
         return null;
@@ -3631,14 +3631,17 @@ test "uncategorised spending grouped by merchant, largest first; a tap sorts the
         "('c1cccccccccccccccccccccccccccccc', 2026, 12, 1, 'Beispiel Erstattung', 2000, 0)," ++
         "('d1dddddddddddddddddddddddddddddd', 2026, 12, 1, 'Beispielladen, Musterstadt DE Karte Nr. 1234 56XX XXXX 7890 Kartenzahlung', -999, 7);");
     var buf: [4096]u8 = undefined;
-    const n = (try database.uncategorizedGroupsJson(&buf, null, 0)).?;
+    const n = (try database.uncategorizedGroupsJson(&buf, null, 0, 0, 0)).?;
     try std.testing.expectEqualStrings(
         "[{\"key\":\"id:b1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"title\":\"Mustermann Max\",\"count\":1,\"total\":-350.00,\"id\":\"b1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}," ++
             "{\"key\":\"MUSTERBAECK\",\"title\":\"Musterbaeck Filiale 3\",\"count\":2,\"total\":-7.50,\"id\":\"a1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]",
         buf[0..n],
     );
+    // Only the period Übersicht shows: 2 Dec onwards has one Musterbaeck booking.
+    const p = (try database.uncategorizedGroupsJson(&buf, null, 0, 20261202, 0)).?;
+    try std.testing.expectEqualStrings("[{\"key\":\"MUSTERBAECK\",\"title\":\"Musterbaeck Filiale 3\",\"count\":1,\"total\":-4.50,\"id\":\"a1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]", buf[0..p]);
     // One tap on the group sorts both.
     _ = try database.setCategory("a1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 32, 2);
-    const m = (try database.uncategorizedGroupsJson(&buf, null, 0)).?;
+    const m = (try database.uncategorizedGroupsJson(&buf, null, 0, 0, 0)).?;
     try std.testing.expect(std.mem.indexOf(u8, buf[0..m], "MUSTERBAECK") == null);
 }

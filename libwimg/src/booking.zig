@@ -54,6 +54,18 @@ fn cardMerchant(text: []const u8) ?[]const u8 {
     return if (name.len == 0) null else name;
 }
 
+/// A PayPal booking: its reference ("PP.6831.PP") or name is in the text.
+pub fn isPaypal(text: []const u8) bool {
+    if (std.ascii.findIgnoreCase(text, "PAYPAL") != null) return true;
+    var i: usize = 0;
+    while (std.mem.indexOfPos(u8, text, i, "PP.")) |p| : (i = p + 3) {
+        var k = p + 3;
+        while (k < text.len and std.ascii.isDigit(text[k])) k += 1;
+        if (k > p + 3 and std.mem.startsWith(u8, text[k..], ".PP")) return true;
+    }
+    return false;
+}
+
 /// PayPal: "1000000000001/PP.0000.PP/. Apple Services, Ihr Einkauf bei Apple
 /// Services". The shop is what follows "Ihr Einkauf bei" ("Your purchase at").
 fn paypalShop(text: []const u8) ?[]const u8 {
@@ -61,7 +73,8 @@ fn paypalShop(text: []const u8) ?[]const u8 {
     for (markers) |m| {
         const i = std.ascii.findIgnoreCase(text, m) orelse continue;
         const shop = std.mem.trim(u8, text[i + m.len ..], " ,.");
-        if (shop.len > 0) return shop;
+        // "… bei PAYPAL (EUROPE) S.A R.L." names PayPal itself, not a shop.
+        if (shop.len > 0 and !std.ascii.startsWithIgnoreCase(shop, "PAYPAL")) return shop;
     }
     return null;
 }
@@ -147,6 +160,15 @@ pub fn displayTitle(text: []const u8) []const u8 {
     };
     if (cardMerchant(base)) |name| return name;
     if (paypalShop(base)) |shop| return shop;
+    // PayPal card payments: "PAYPAL *NETFLIX".
+    if (std.ascii.findIgnoreCase(base, "PAYPAL *")) |i| {
+        const shop = std.mem.trim(u8, base[i + 8 ..], " ");
+        if (shop.len > 0) return shop;
+    }
+    // PayPal without a shop (older MT940: "1054143457086 PP.6831.PP . PAYPAL …").
+    if (isPaypal(base)) return "PayPal";
+    // Klarna: "Purchase at Hetzner" names the shop.
+    if (std.ascii.startsWithIgnoreCase(base, "Purchase at ") and base.len > 12) return std.mem.trim(u8, base[12..], " ");
     if (base.len == 0) return text;
     return stripTrailingTime(base);
 }
@@ -245,7 +267,7 @@ test "a name in front is the title; the rest stays for keys" {
     try std.testing.expectEqualStrings("BUNDESAGENTUR FÜR ARBEIT-SERVICE-HAUS", displayTitle(d));
     try std.testing.expectEqualStrings("022L000000/00000/0000 26.11.26-30.11.26", withoutName(d));
     try std.testing.expectEqualStrings("REWE", withoutName("REWE"));
-    try std.testing.expectEqualStrings("Purchase at Beispiel", displayTitle("Purchase at Beispiel End-to-End-Ref.: 123456"));
+    try std.testing.expectEqualStrings("Beispiel", displayTitle("Purchase at Beispiel End-to-End-Ref.: 123456"));
 }
 
 test "PayPal shows the shop" {
@@ -254,4 +276,11 @@ test "PayPal shows the shop" {
     try std.testing.expectEqualStrings("Beispiel Shop GmbH", displayTitle("PAYPAL EUROPE S.A.R.L. ET CIE S.C.A · 1000000000002/. Beispiel Shop GmbH, Ihr Einkauf bei Beispiel Shop GmbH"));
     // Other names in front stay the title.
     try std.testing.expectEqualStrings("MUSTER GMBH", displayTitle("MUSTER GMBH · Rechnung 4711"));
+}
+
+test "Klarna and PayPal: the shop when there is one, else PayPal" {
+    try std.testing.expectEqualStrings("Beispiel Hosting, Inc.", displayTitle("Purchase at Beispiel Hosting, Inc. End-to-End-Ref.: 01a2"));
+    try std.testing.expectEqualStrings("PayPal", displayTitle("LASTSCHRIFT / BELASTUNG 1000000000003 PP.0000.PP . PAYPAL ( EUROPE) S.A R.L. ET CIE, SC A, IHR E INKAUF BEI PAYPAL (EUROPE) S.A R.L. ET CIE, SCA END-TO-END-REF.: 1"));
+    try std.testing.expectEqualStrings("PayPal", displayTitle("LASTSCHRIFT / BELASTUNG 1000000000004/PP.0000.PP/. , IHR EI NKAUF BEI END-TO-END-REF.: 1000000000004 CORE"));
+    try std.testing.expect(!isPaypal("Rechnung PP.12 Muster"));
 }

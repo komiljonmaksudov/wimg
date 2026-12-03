@@ -692,7 +692,10 @@ pub const Db = struct {
     /// Whether `word` is one of the account holders' name words.
     fn isOwnerWord(self: *Db, word: []const u8) bool {
         var buf: [1024]u8 = undefined;
-        const have = self.getSetting("owner_names", &buf) orelse return false;
+        return ownerWordIn(self.getSetting("owner_names", &buf) orelse return false, word);
+    }
+
+    fn ownerWordIn(have: []const u8, word: []const u8) bool {
         var words = std.mem.tokenizeAny(u8, have, " \n,-");
         while (words.next()) |w| if (w.len >= 3 and std.ascii.eqlIgnoreCase(w, word)) return true;
         return false;
@@ -2255,17 +2258,25 @@ pub const Db = struct {
     /// The key is the word `setCategory` learns from, so giving `id` a
     /// category sorts the whole group. Bookings without one, or whose word is
     /// the account holder's name, stay on their own ("id:<id>").
-    pub fn uncategorizedGroupsJson(self: *Db, buf: []u8, acct_ptr: ?[*]const u8, acct_len: u32) DbError!?usize {
+    /// `from_ymd`/`to_ymd` (YYYYMMDD, inclusive, 0 = open) limit it to the
+    /// period Übersicht shows, so the list adds up to its Unkategorisiert row.
+    pub fn uncategorizedGroupsJson(self: *Db, buf: []u8, acct_ptr: ?[*]const u8, acct_len: u32, from_ymd: u32, to_ymd: u32) DbError!?usize {
         const has_filter = acct_ptr != null and acct_len > 0;
-        const sql_all = "SELECT id, description, amount_cents FROM transactions WHERE category = 0 AND excluded = 0 AND amount_cents < 0 AND " ++
-            visible_accounts ++ " ORDER BY date_year DESC, date_month DESC, date_day DESC, rowid DESC;";
-        const sql_one = "SELECT id, description, amount_cents FROM transactions WHERE category = 0 AND excluded = 0 AND amount_cents < 0 AND account = ?1" ++
-            " ORDER BY date_year DESC, date_month DESC, date_day DESC, rowid DESC;";
+        const ymd = "(date_year * 10000 + date_month * 100 + date_day)";
+        const where = "category = 0 AND excluded = 0 AND amount_cents < 0 AND (?2 = 0 OR " ++ ymd ++ " >= ?2) AND (?3 = 0 OR " ++ ymd ++ " <= ?3)";
+        const order = " ORDER BY date_year DESC, date_month DESC, date_day DESC, rowid DESC;";
+        const sql_all = "SELECT id, description, amount_cents FROM transactions WHERE " ++ where ++ " AND " ++ visible_accounts ++ order;
+        const sql_one = "SELECT id, description, amount_cents FROM transactions WHERE " ++ where ++ " AND account = ?1" ++ order;
         var st: ?*c.sqlite3_stmt = null;
         if (c.sqlite3_prepare_v2(self.handle, if (has_filter) sql_one else sql_all, -1, &st, null) != c.SQLITE_OK or st == null) return DbError.PrepareFailed;
         defer _ = c.sqlite3_finalize(st.?);
         if (has_filter) _ = c.sqlite3_bind_text(st.?, 1, @ptrCast(acct_ptr.?), @intCast(acct_len), c.SQLITE_STATIC);
+        _ = c.sqlite3_bind_int64(st.?, 2, from_ymd);
+        _ = c.sqlite3_bind_int64(st.?, 3, to_ymd);
 
+        // Read once, not per booking (thousands of them).
+        var owners_buf: [1024]u8 = undefined;
+        const owners = self.getSetting("owner_names", &owners_buf) orelse "";
         const groups = &uncat_groups;
         var n: usize = 0;
         while (c.sqlite3_step(st.?) == c.SQLITE_ROW) {
@@ -2276,7 +2287,7 @@ pub const Db = struct {
             const cents = c.sqlite3_column_int64(st.?, 2);
             var key_buf: [64]u8 = undefined;
             const key: []const u8 = blk: {
-                if (categories.extractKeyword(desc)) |kw| if (kw.len <= key_buf.len - 3 and !self.isOwnerWord(kw)) {
+                if (categories.extractKeyword(desc)) |kw| if (kw.len <= key_buf.len - 3 and !ownerWordIn(owners, kw)) {
                     for (kw, 0..) |ch, i| key_buf[i] = std.ascii.toUpper(ch);
                     break :blk key_buf[0..kw.len];
                 };

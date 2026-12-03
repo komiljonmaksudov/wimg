@@ -151,6 +151,9 @@ pub fn isGenericWord(word_raw: []const u8) bool {
 /// generic and doesn't start with a digit.
 pub fn extractKeyword(desc: []const u8) ?[]const u8 {
     const title = booking.displayTitle(desc);
+    // PayPal without a shop: its reference is in every PayPal booking, so a
+    // rule from it would sort all of them (shops wimg can name included).
+    if (std.mem.eql(u8, title, "PayPal")) return null;
     var i: usize = 0;
     while (i < title.len) {
         while (i < title.len and (title[i] == ' ' or title[i] == '/' or title[i] == '*' or title[i] == '-' or title[i] == ',')) : (i += 1) {}
@@ -251,4 +254,10 @@ test "extractKeyword: returns null for empty" {
 
 test "extractKeyword: returns null for only prefixes" {
     try std.testing.expect(extractKeyword("LASTSCHRIFT 123") == null);
+}
+
+test "extractKeyword: no rule from PayPal's reference; Klarna's shop, not \"Purchase\"" {
+    try std.testing.expect(extractKeyword("LASTSCHRIFT / BELASTUNG 1000000000004/PP.0000.PP/. , IHR EI NKAUF BEI END-TO-END-REF.: 1") == null);
+    try std.testing.expectEqualStrings("Beispiel", extractKeyword("Purchase at Beispiel Hosting End-to-End-Ref.: 1").?);
+    try std.testing.expectEqualStrings("Tauron", extractKeyword("1000000000001/PP.0000.PP/. Tauron Ventures GmbH, Ihr Einkauf bei Tauron Ventures GmbH").?);
 }

@@ -32,6 +32,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The period Übersicht showed when Unkategorisiert was tapped (null: all time). */
+object UncatTarget {
+    var period: TxPeriod? = null
+}
+
+/** At most this many merchants; the rest are in "Alle Umsätze ohne Kategorie". */
+private const val MAX_ROWS = 100
+
 /**
  * Übersicht › Unkategorisiert: spending without a category, by merchant,
  * largest first. One category for a merchant sorts all its bookings and is
@@ -40,11 +48,12 @@ import kotlinx.coroutines.withContext
 @Composable
 fun UncategorizedScreen(navController: NavController?, account: String?) {
     val scope = rememberCoroutineScope()
-    val cacheKey = "uncat:" + (account ?: "")
+    val period = remember { UncatTarget.period }
+    val cacheKey = "uncat:" + (account ?: "") + ":" + (period?.key ?: "")
     var groups by remember { mutableStateOf(ScreenCache.get<List<UncatGroup>>(cacheKey)) }
     var open by remember { mutableStateOf<UncatGroup?>(null) }
     LaunchedEffect(Changes.version, account) {
-        groups = withContext(Dispatchers.IO) { LibWimg.getUncategorized(account) }.also { ScreenCache.put(cacheKey, it) }
+        groups = withContext(Dispatchers.IO) { LibWimg.getUncategorized(account, period?.from, period?.to) }.also { ScreenCache.put(cacheKey, it) }
     }
 
     BarContribution(
@@ -70,16 +79,17 @@ fun UncategorizedScreen(navController: NavController?, account: String?) {
         DetailBarSpec(onBack = { navController?.popBackStack() }, actionLabel = null, actionIcon = null, onAction = {}, backLabel = L("Übersicht")),
     )
 
-    SettingsPage(L("Übersicht"), L("Unkategorisiert")) {
+    SettingsPage(period?.label ?: L("Übersicht"), L("Unkategorisiert")) {
         val all = groups ?: return@SettingsPage
         Spacer(Modifier.height(4.dp))
         if (all.isEmpty()) {
             QuietLine(L("Alle Ausgaben haben eine Kategorie."))
             return@SettingsPage
         }
-        GroupLabel(if (all.size == 1) L("1 Händler ohne Kategorie") else L("%d Händler ohne Kategorie", all.size))
+        val total = all.sumOf { it.total }
+        GroupLabel((if (all.size == 1) L("1 Händler ohne Kategorie") else L("%d Händler ohne Kategorie", all.size)) + " · " + amountText(total, showPlus = false))
         WimgGroup {
-            all.forEachIndexed { i, g ->
+            all.take(MAX_ROWS).forEachIndexed { i, g ->
                 if (i > 0) RowDivider()
                 WimgRow(
                     g.title,
@@ -95,7 +105,7 @@ fun UncategorizedScreen(navController: NavController?, account: String?) {
         WimgGroup {
             WimgRow(L("Alle Umsätze ohne Kategorie"), chevron = true, onClick = {
                 TxTarget.category = 0
-                TxTarget.period = null
+                TxTarget.period = period
                 navController?.navigate("transactions")
             })
         }
