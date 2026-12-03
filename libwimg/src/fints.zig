@@ -16,6 +16,11 @@ pub const FintsSession = struct {
     account_score: u8 = 0,
     account_iban: [34]u8, // IBAN of that account (HIUPD), needed for KTI1 (HKKAZ v7, HKCAZ)
     account_iban_len: u8,
+    /// Account holder's name from that HIUPD ("Name des Kontoinhabers 1").
+    /// wimg never learns a categorisation rule from it (a standing order
+    /// whose text is the holder's own name).
+    owner_name: [64]u8 = undefined,
+    owner_name_len: u8 = 0,
     pin: [64]u8,
     pin_len: u8,
 
@@ -93,6 +98,7 @@ pub const FintsSession = struct {
         s.account_ktv_len = 0;
         s.account_iban_len = 0;
         s.account_score = 0;
+        s.owner_name_len = 0;
 
         const pin_l = @min(pin.len, 64);
         @memcpy(s.pin[0..pin_l], pin[0..pin_l]);
@@ -2373,6 +2379,7 @@ fn extractAccountKtvFromHiupd(session: *FintsSession, segment: []const u8) void 
                                 session.account_iban_len = @intCast(next.len);
                             }
                         }
+                        session.owner_name_len = @intCast(hiupdOwner(segment[pos..], &session.owner_name).len);
                         return;
                     }
                 }
@@ -2380,6 +2387,23 @@ fn extractAccountKtvFromHiupd(session: *FintsSession, segment: []const u8) void 
             field_start = pos + 1;
         }
     }
+}
+
+/// "Name des Kontoinhabers 1": the data element after the currency
+/// (…+Kundenkennung+Kontoart+EUR+Max Mustermann++Girokonto). Escapes ("?+")
+/// are kept as they are; a name never has them in practice.
+fn hiupdOwner(rest: []const u8, out: *[64]u8) []const u8 {
+    var it = std.mem.splitScalar(u8, rest, '+');
+    while (it.next()) |f| {
+        if (f.len == 3 and std.ascii.isUpper(f[0]) and std.ascii.isUpper(f[1]) and std.ascii.isUpper(f[2])) {
+            const name = it.next() orelse return out[0..0];
+            const end = std.mem.indexOfScalar(u8, name, '\'') orelse name.len;
+            const n = @min(end, out.len);
+            @memcpy(out[0..n], name[0..n]);
+            return out[0..n];
+        }
+    }
+    return out[0..0];
 }
 
 const AccountKtvParts = struct {
@@ -3230,4 +3254,9 @@ test "the signature footer escapes PIN and TAN" {
     var buf: [256]u8 = undefined;
     const n = writeSignatureFooter(&buf, 0, 5, "1234", "a+b:c'd?e@", "12?3").?;
     try std.testing.expectEqualStrings("HNSHA:5:2+1234++a?+b?:c?'d??e?@:12??3'", buf[0..n]);
+}
+
+test "HIUPD: the account holder's name is kept" {
+    const s = testSessionWithHiupd();
+    try std.testing.expectEqualStrings("Max Mustermann", s.owner_name[0..s.owner_name_len]);
 }

@@ -3154,6 +3154,9 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
         }
     }
 
+    // Whose account it is: never learn a rule from that name (db.isOwnerWord).
+    if (fints_session.owner_name_len > 0) database.rememberOwner(fints_session.owner_name[0..fints_session.owner_name_len]);
+
     // The bank answered with statements: its pending list replaces ours (an
     // empty one clears it, those have been booked or dropped meanwhile).
     for (fints_pending_store[0..pending_count]) |*t| {
@@ -3566,4 +3569,25 @@ test "an older database gets the new rules once, and its bookings are sorted wit
         try std.testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(st.?));
         try std.testing.expectEqual(w, c.sqlite3_column_int(st.?, 0));
     }
+}
+
+test "a booking named after the account holder learns no rule and moves nothing else" {
+    try std.testing.expectEqual(@as(i32, 0), wimg_init(":memory:"));
+    const c = @import("sqlite_c.zig");
+    var database = global_db.?;
+    defer wimg_close();
+    database.rememberOwner("Max Mustermann");
+    database.rememberOwner("MAX MUSTERMANN"); // once only
+    try database.exec("INSERT INTO transactions (id, date_year, date_month, date_day, description, amount_cents, category) VALUES " ++
+        "('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 2026, 12, 1, 'Mustermann Max End-to-End-Ref.: nicht angegeben', -35000, 0)," ++
+        "('ffffffffffffffffffffffffffffffff', 2026, 12, 2, 'Mustermann Max Rueckzahlung Essen', 2000, 0);");
+    _ = try database.setCategory("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", 32, 4);
+    var st: ?*c.sqlite3_stmt = null;
+    _ = c.sqlite3_prepare_v2(database.handle, "SELECT (SELECT COUNT(*) FROM rules WHERE priority = 1), (SELECT category FROM transactions WHERE id LIKE 'f%'), (SELECT value FROM settings WHERE key = 'owner_names');", -1, &st, null);
+    defer _ = c.sqlite3_finalize(st.?);
+    try std.testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(st.?));
+    try std.testing.expectEqual(@as(c_int, 0), c.sqlite3_column_int(st.?, 0));
+    try std.testing.expectEqual(@as(c_int, 0), c.sqlite3_column_int(st.?, 1));
+    const v = c.sqlite3_column_text(st.?, 2).?;
+    try std.testing.expectEqualStrings("Max Mustermann", v[0..@intCast(c.sqlite3_column_bytes(st.?, 2))]);
 }

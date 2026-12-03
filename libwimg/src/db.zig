@@ -648,13 +648,42 @@ pub const Db = struct {
     /// undo step covers all of them. Returns how many other bookings moved.
     pub fn setCategory(self: *Db, id: [*]const u8, id_len: usize, category: u8) DbError!u32 {
         const keyword: ?[]const u8 = if (category != 0) self.merchantKeyword(id, id_len) else null;
-        if (keyword) |kw| {
+        // The account holder's own name ("Max Mustermann" as a standing order's
+        // text) names no merchant: just this booking, no rule, nothing moved.
+        if (keyword) |kw| if (!self.isOwnerWord(kw)) {
             const n = try self.setCategoryForMerchant(id, id_len, category, kw);
             self.learnRule(kw, category) catch {};
             return n;
-        }
+        };
         try self.setCategoryOne(id, id_len, category);
         return 0;
+    }
+
+    /// Account holders' names from the bank (HIUPD), one per line in the synced
+    /// setting "owner_names". Adds `name` when it is new.
+    pub fn rememberOwner(self: *Db, name: []const u8) void {
+        const trimmed = std.mem.trim(u8, name, " ");
+        if (trimmed.len == 0) return;
+        var buf: [1024]u8 = undefined;
+        const have = self.getSetting("owner_names", &buf) orelse "";
+        var lines = std.mem.splitScalar(u8, have, '\n');
+        while (lines.next()) |l| if (std.ascii.eqlIgnoreCase(l, trimmed)) return;
+        if (have.len + 1 + trimmed.len > buf.len) return;
+        var out: [1024]u8 = undefined;
+        const v = if (have.len == 0)
+            std.fmt.bufPrint(&out, "{s}", .{trimmed}) catch return
+        else
+            std.fmt.bufPrint(&out, "{s}\n{s}", .{ have, trimmed }) catch return;
+        self.setSetting("owner_names", v) catch {};
+    }
+
+    /// Whether `word` is one of the account holders' name words.
+    fn isOwnerWord(self: *Db, word: []const u8) bool {
+        var buf: [1024]u8 = undefined;
+        const have = self.getSetting("owner_names", &buf) orelse return false;
+        var words = std.mem.tokenizeAny(u8, have, " \n,-");
+        while (words.next()) |w| if (w.len >= 3 and std.ascii.eqlIgnoreCase(w, word)) return true;
+        return false;
     }
 
     fn setCategoryOne(self: *Db, id: [*]const u8, id_len: usize, category: u8) DbError!void {
