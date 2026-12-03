@@ -1,5 +1,6 @@
-# 1.0.4
-• Umsätze zeigen, wer gezahlt hat oder bezahlt wurde, statt einer Referenznummer
-• Umsätze: Kontostand nach den vorgemerkten Umsätzen
-• Bleibt das Gehalt eine Woche aus, fragt wimg, ob sich dein Einkommen geändert hat
-• Monats-Widget: nichts mehr abgeschnitten, wenn das Gehalt spät kommt
+# 1.0.5
+• Mehr Umsätze bekommen von selbst eine Kategorie: Cafés, Bäckereien, Läden, Reisen, Bargeld
+• Unkategorisiert antippen: nach Händler sortiert, eine Kategorie gilt für alle seine Umsätze
+• PayPal und Klarna zeigen den Shop
+• Banken mit MT940 zeigen, wer gezahlt hat oder bezahlt wurde
+• Nach „Gerade keins“ steht auf der Übersicht, warum nach Kalendermonat gezählt wird

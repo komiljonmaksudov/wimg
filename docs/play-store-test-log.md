@@ -19,6 +19,7 @@ release notes that name the change.
 | 2026-11-20 | 0.9.14 / 1.0.0 | Long first bank fetches no longer fail, bank texts sent as ISO-8859-1 (PINs and TAN media with special characters), CAMT asked first, privacy policy in English | Developer's own bank test |
 | 2026-11-24 | 1.0.2 | "wimg empfehlen" and "Bei Google Play bewerten" in Über wimg | Testers Community report |
 | 2026-12-01 | 1.0.4 | Bookings show who paid or was paid instead of a reference number, balance after pending bookings, a salary a week late asks whether the income changed, month widget fixed for a late salary | Developer's own use (late salary, unemployment benefit shown as a number) |
+| 2026-12-03 | 1.0.5 | More automatic categories (cut words still match, PayPal and Klarna show the shop, ~85 new rules), Uncategorised sorted by merchant with one tap per merchant, payer names for MT940 banks, salary questions on iOS, "Kein Gehalt seit …" note | Developer's own use (94 % of a period uncategorised, rent standing order, unemployment benefit as income) |
 
 ## Form answers (paste into "Apply for production")
 
