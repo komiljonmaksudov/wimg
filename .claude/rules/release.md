@@ -87,6 +87,10 @@ CI never deploys. The landing page and sync server ship from a Mac with
 - Published from a **personal** developer account. Google requires a closed
   test with ≥ 12 testers opted in for 14 consecutive days before the first
   production release, then a production-access application (review ≤ ~7 days).
+  Applied 2026-12-02, granted 2026-12-03.
+- Production releases are promoted by hand in the Play Console (alpha →
+  production). CI keeps uploading to "alpha": its service account may only
+  touch testing tracks, on purpose.
 - Signed bundle: CI builds `app-release.aab` when the secrets
   `WIMG_KEYSTORE_BASE64`, `WIMG_KEYSTORE_PASSWORD`, `WIMG_KEY_ALIAS`,
   `WIMG_KEY_PASSWORD` exist (upload key; Play App Signing holds the app key).
