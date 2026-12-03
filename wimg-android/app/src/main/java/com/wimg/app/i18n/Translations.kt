@@ -1515,6 +1515,7 @@ private val translations: Map<String, String> = mapOf(
     "Zeitraum: noch %d Tage" to "Period: %d days left",
     "Ausgaben seit dem Gehalt" to "Spending since payday",
     "vs. davor" to "vs. before",
+    "Kein Gehalt seit %s · Kalendermonat" to "No salary since %s · calendar months",
     "Gehalt erwartet seit 1 Tag" to "Salary expected since 1 day",
     "Gehalt erwartet seit %d Tagen" to "Salary expected for %d days",
     "Gehaltsmonat %s" to "Pay period %s",

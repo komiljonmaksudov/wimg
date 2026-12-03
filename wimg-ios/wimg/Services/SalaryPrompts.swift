@@ -18,7 +18,7 @@ enum SalaryPrompts {
     /// "<expected salary date>|<day asked>".
     private static let askedKey = "wimg_income_asked"
     /// Date of the last salary before "Gerade keins".
-    private static let pausedKey = "wimg_income_paused"
+    static let pausedKey = "wimg_income_paused"
     /// `from` of the last period whose end was shown.
     private static let periodSeenKey = "wimg_period_seen"
     /// Ids of extra incomes already shown.

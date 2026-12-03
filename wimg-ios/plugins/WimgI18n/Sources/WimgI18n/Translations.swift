@@ -1509,6 +1509,7 @@ internal let translations: [String: String] = [
     "Zeitraum: noch %d Tage": "Period: %d days left",
     "Ausgaben seit dem Gehalt": "Spending since payday",
     "vs. davor": "vs. before",
+    "Kein Gehalt seit %s · Kalendermonat": "No salary since %s · calendar months",
     "Gehalt erwartet seit 1 Tag": "Salary expected since 1 day",
     "Gehalt erwartet seit %d Tagen": "Salary expected for %d days",
     "Gehaltsmonat %s": "Pay period %s",

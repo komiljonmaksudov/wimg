@@ -227,6 +227,15 @@ struct HomeView: View {
                 .background(.white.opacity(0.10), in: Capsule())
                 .padding(.vertical, 8)
         }
+        // "Gerade keins" switched to calendar months: say why, until the salary is back.
+        if selection.isCurrent, periods.data?.isCalendar == true,
+           let since = UserDefaults.standard.string(forKey: SalaryPrompts.pausedKey), !since.isEmpty {
+            Label(L("Kein Gehalt seit %s · Kalendermonat", PeriodLabels.dotted(since)), systemImage: "wallet.bifold")
+                .wimgStyle(WimgType.chip).foregroundStyle(.white).lineLimit(1)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(.white.opacity(0.10), in: Capsule())
+                .padding(.vertical, 8)
+        }
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 BandOver(text: overLine)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -766,6 +767,18 @@ private fun PeriodBand(
             Icon(androidx.compose.material.icons.Icons.Outlined.Schedule, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(8.dp))
             Text(if (n == 1) L("Gehalt erwartet seit 1 Tag") else L("Gehalt erwartet seit %d Tagen", n), style = WimgType.chip, color = Color.White)
+        }
+    }
+    // "Gerade keins" switched to calendar months: say why, until the salary is back.
+    val pausedSince = if (p.current && periods.isCalendar) androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("wimg", 0).getString(INCOME_PAUSED_KEY, null) else null
+    if (!pausedSince.isNullOrEmpty()) {
+        Row(
+            Modifier.padding(bottom = 12.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(androidx.compose.material.icons.Icons.Outlined.AccountBalanceWallet, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(L("Kein Gehalt seit %s · Kalendermonat", L2.dotted(pausedSince)), style = WimgType.chip, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

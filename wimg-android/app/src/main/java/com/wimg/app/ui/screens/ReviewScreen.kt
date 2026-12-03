@@ -532,7 +532,7 @@ private const val INCOME_SEEN_KEY = "wimg_income_seen"
 /** "<expected salary date>|<day asked>": the income question, once a week at most. */
 private const val INCOME_ASKED_KEY = "wimg_income_asked"
 /** Date of the last salary before the user said "Gerade keins". */
-private const val INCOME_PAUSED_KEY = "wimg_income_paused"
+internal const val INCOME_PAUSED_KEY = "wimg_income_paused"
 /** Days a salary is late before wimg asks whether the income changed. */
 private const val INCOME_ASK_DAYS = 7
 
