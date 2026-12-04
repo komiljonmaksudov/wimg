@@ -146,6 +146,9 @@ jobs:
     needs: [detect-changes, build-libwimg-ios]
     if: needs.detect-changes.outputs.ios == 'true'
     runs-on: macos-26
+    outputs:
+      build: ${{ steps.bump.outputs.build }}
+      uploaded: ${{ steps.asc.outputs.ok }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
@@ -170,11 +173,13 @@ jobs:
           unzip -o artifacts/libwimg.xcframework.zip -d wimg-ios/Frameworks/
 
       - name: Bump build number
+        id: bump
         working-directory: wimg-ios
         run: |
           BUILD_NUMBER=$(date +%s)
           sed -i '' "s/CURRENT_PROJECT_VERSION: .*/CURRENT_PROJECT_VERSION: $BUILD_NUMBER/g" project.yml
           echo "Build number: $BUILD_NUMBER"
+          echo "build=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
 
       - name: Generate Xcode project
         run: ./scripts/gen-xcodeproj.sh
@@ -254,6 +259,27 @@ jobs:
             | sed 's/^serial=//' | sort -u)
           echo "development certificates on this runner: ${serials:-none}"
           ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 swift scripts/asc-revoke-cert.swift $serials
+
+  # TestFlight shows "Missing Compliance" on every build until the encryption
+  # question is answered. Waits for Apple to process the build (10–20 min) and
+  # attaches the answer given before (scripts/asc-encryption.ts). Runs on Linux
+  # beside the release, which doesn't wait for it; a failure only means
+  # answering by hand in App Store Connect.
+  ios-compliance:
+    needs: [build-ios]
+    if: needs.build-ios.outputs.uploaded == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - name: Answer export compliance
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT }}
+        run: bun scripts/asc-encryption.ts "${{ needs.build-ios.outputs.build }}"
 
   build-android:
     needs: [check, detect-changes]

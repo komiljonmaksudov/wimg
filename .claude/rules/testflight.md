@@ -37,7 +37,11 @@ saves nothing for that answer). `ITSAppUsesNonExemptEncryption: true` then made 
 upload fail ("Invalid Export Compliance Code", v1.0.0), so the key is left out:
 each uploaded build shows "Missing Compliance" in App Store Connect; answer
 "standard encryption algorithms instead of, or in addition to, Apple's" and not
-in France. TestFlight testers get a build only after that answer. Listing and
+in France. TestFlight testers get a build only after that answer.
+Since 2026-12-04 CI answers it: the `ios-compliance` job waits for Apple to
+process the build and attaches the newest approved declaration with that answer
+(`scripts/asc-encryption.ts`, App Store Connect API). If it can't (no matching
+declaration, API change), it warns and the answer is given by hand as before. Listing and
 answers: `docs/app-store-listing.md`.
 
 ## Notes

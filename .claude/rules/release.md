@@ -69,6 +69,7 @@ check              → zig fmt + zig build test -Doptimize=ReleaseFast (libwimg,
   ↓
 build-libwimg-ios  → XCFramework (macos-15)
 build-ios          → archive + TestFlight upload (macos-26; skipped without ASC_* secrets)
+ios-compliance     → waits for Apple's processing, answers "Missing Compliance" (ubuntu; never blocks the release)
 build-android      → libwimg.so + GitHub APK (`github` build type: release code, permanent key
                      `WIMG_APK_*` secrets from `scripts/make-apk-key.sh`; fails without them)
                      + signed Play bundle if the upload keystore secrets exist
