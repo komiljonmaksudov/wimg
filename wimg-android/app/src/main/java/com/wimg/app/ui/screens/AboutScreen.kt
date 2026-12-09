@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Info
@@ -105,6 +106,13 @@ import kotlinx.serialization.json.longOrNull
 
 private const val REPO = "https://github.com/komiljonmaksudov/wimg"
 private const val SITE = "https://wimg.komiljonmaksudov.com"
+
+/** Feedback by email from the user's own mail app (same address as the bank report, fints_report.zig). */
+private fun writeToUs(context: Context, version: String?) {
+    val body = "\n\n—\nwimg ${version ?: "?"}, Android ${android.os.Build.VERSION.RELEASE}"
+    val uri = Uri.parse("mailto:wimg@mail.komiljonmaksudov.com?subject=" + Uri.encode("wimg") + "&body=" + Uri.encode(body))
+    runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, uri)) }
+}
 
 private fun open(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -391,6 +399,12 @@ fun AboutScreen(navController: NavController? = null) {
             GroupLabel(L("Hilfe"))
             WimgGroup {
                 WimgRow(L("Häufige Fragen"), leading = { IconTile(Icons.AutoMirrored.Outlined.HelpOutline, c.text) }, chevron = true, onClick = { navController?.navigate("about/faq") })
+                RowDivider()
+                WimgRow(
+                    L("Schreib uns"), desc = L("Öffnet deine Mail-App. Nur die wimg-Version ist schon eingetragen."),
+                    leading = { IconTile(Icons.Outlined.Email, c.text) }, trailing = { ExternalArrow() },
+                    onClick = { writeToUs(context, version) },
+                )
                 RowDivider()
                 WimgRow(
                     L("Problem melden"), desc = L("Öffnet GitHub. Was du dort schreibst, ist öffentlich."),

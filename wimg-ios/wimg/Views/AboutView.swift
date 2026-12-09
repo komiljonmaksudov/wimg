@@ -44,6 +44,12 @@ struct AboutView: View {
                 }
                 .buttonStyle(.plain)
                 RowDivider()
+                WimgRow(title: L("Schreib uns"), desc: L("Öffnet deine Mail-App. Nur die wimg-Version ist schon eingetragen."), action: writeToUs) {
+                    IconTile(systemImage: "envelope", tint: Wimg.text)
+                } trailing: {
+                    Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Wimg.text3)
+                }
+                RowDivider()
                 link(L("Problem melden"), desc: L("Öffnet GitHub. Was du dort schreibst, ist öffentlich."), icon: "ladybug", url: repo + "/issues/new")
             }
             GroupLabel(text: L("Datenschutz"))
@@ -84,6 +90,15 @@ struct AboutView: View {
             }
             QuietLine(text: L("Kein Tracking, keine Werbung."))
         }
+    }
+
+    /// Feedback by email from the user's own mail app (same address as the bank report, fints_report.zig).
+    private func writeToUs() {
+        let body = "\n\n—\nwimg \(version), iOS \(UIDevice.current.systemVersion)"
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=?#")
+        let b = body.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        if let url = URL(string: "mailto:wimg@mail.komiljonmaksudov.com?subject=wimg&body=\(b)") { openURL(url) }
     }
 
     private func link(_ title: String, desc: String? = nil, icon: String, url: String) -> some View {
