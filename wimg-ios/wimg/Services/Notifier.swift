@@ -48,6 +48,7 @@ enum Notifier {
     /// Sends now. False when switched off, in the quiet time or not allowed.
     @discardableResult
     static func post(_ kind: Kind, title: String, body: String, route: String) async -> Bool {
+        if Practice.active { return false }
         guard isOn(kind), !inQuietHours() else { return false }
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .authorized else { return false }
@@ -66,6 +67,7 @@ enum Notifier {
     /// time ends), naming this month. Called on every app start: it replaces
     /// the one planned before, so it always names the right month.
     static func scheduleMonthEnd() async {
+        if Practice.active { return }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [monthEndId])
         guard isOn(.monthEnd), await center.notificationSettings().authorizationStatus == .authorized else { return }

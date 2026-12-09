@@ -67,6 +67,8 @@ struct HomeView: View {
             if let p = periods.data {
                 await SalaryPrompts.offer(p, account: selectedAccount) { periodStart = .payer; showPeriod = true }
             }
+            // A new "Zeig's mir" tour, once (Tour/TourState.swift), after the salary questions.
+            offerTour()
         }
         .sheet(isPresented: $showManual) { ManualEntryView() }
     }
@@ -290,6 +292,7 @@ struct HomeView: View {
             StackedBar(cats: cats, total: total)
             ForEach(cats, id: \.id) { cat in
                 CategoryShareRow(cat: cat, total: total, previous: prevById[cat.id]) { openCategory(cat.id) }
+                    .tourTarget(cat.id == 0 ? "home.uncategorized" : nil)
                 FlatDivider()
             }
         } else if data != nil {

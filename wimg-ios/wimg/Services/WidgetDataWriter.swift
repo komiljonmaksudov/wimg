@@ -5,6 +5,7 @@ import WidgetKit
 /// libwimg). Same rules as Android's WidgetDataWriter.kt.
 enum WidgetDataWriter {
     static func writeSummary() {
+        if Practice.active { return } // tour: widgets keep the real numbers
         let cal = Calendar(identifier: .gregorian)
         let now = Date()
         let year = cal.component(.year, from: now)

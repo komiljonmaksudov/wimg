@@ -65,8 +65,9 @@ final class Dock {
     }
 
     func undo(_ title: String, sub: String? = nil, onUndo: @escaping () -> Void) {
+        // In a tour the undo waits for the step that asks for it.
         show(DockRow(kind: .undo, title: title, sub: sub, action: #L("Rückgängig"), onAction: onUndo,
-                     timeout: WimgMotion.undoCountdown))
+                     timeout: Practice.active ? 600 : WimgMotion.undoCountdown))
     }
 
     func info(_ title: String, sub: String? = nil) {
@@ -165,6 +166,7 @@ struct DockView: View {
                 .background(row.kind == .error ? Wimg.dangerBg : Wimg.accent, in: Capsule())
             }
             .buttonStyle(.wimgPress)
+            .tourTarget(row.kind == .undo ? "dock.undo" : nil)
         }
     }
 

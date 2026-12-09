@@ -27,6 +27,14 @@ struct wimgApp: App {
                     .background(WimgTheme.bg)
                 } else {
                     ContentView()
+                        // "Zeig's mir": fresh screens on the practice database
+                        // (Tour/Practice.swift); the tour itself is in its own window.
+                        .fullScreenCover(isPresented: Binding(
+                            get: { PracticeSession.shared.running },
+                            set: { if !$0, PracticeSession.shared.running { PracticeSession.shared.finish() } }
+                        )) {
+                            ContentView().id(PracticeSession.shared.generation)
+                        }
                 }
 
                 // Order matters: privacy overlay sits above lock so the
@@ -45,6 +53,8 @@ struct wimgApp: App {
         }
         .onChange(of: scenePhase) { _, newPhase in
             lock.handleScenePhase(newPhase)
+            // A tour ends when the app leaves the screen: the real data comes back.
+            if newPhase == .background, PracticeSession.shared.running { PracticeSession.shared.finish() }
         }
     }
 
@@ -80,6 +90,9 @@ struct wimgApp: App {
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         #endif
+
+        // A tour that didn't end (crash, kill): real settings back, its folders gone.
+        Practice.recoverAfterCrash()
 
         do {
             try LibWimg.initialize()

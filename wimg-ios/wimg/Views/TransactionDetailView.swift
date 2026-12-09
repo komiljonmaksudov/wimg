@@ -251,6 +251,10 @@ struct CategorySheet: View {
     }
 
     var body: some View {
+        sheetBody.tourTarget("category.panel")
+    }
+
+    private var sheetBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {

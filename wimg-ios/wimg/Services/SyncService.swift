@@ -65,6 +65,7 @@ actor SyncService {
     // MARK: - HTTP Push/Pull
 
     func push() async throws -> Int {
+        if Practice.active { return 0 } // tour: nothing leaves
         guard let key = syncKey else { throw SyncError.noKey }
 
         let changes = LibWimg.getChanges(sinceMs: lastSyncTimestamp)
@@ -98,6 +99,7 @@ actor SyncService {
     }
 
     func pull() async throws -> Int {
+        if Practice.active { return 0 }
         guard let key = syncKey else { throw SyncError.noKey }
 
         let since = lastSyncTimestamp
@@ -300,6 +302,7 @@ actor SyncService {
     // MARK: - WebSocket
 
     func connectWebSocket() {
+        if Practice.active { return }
         guard let key = syncKey else { return }
         isClosed = false
         encryptionKey = nil // Re-derive on next use

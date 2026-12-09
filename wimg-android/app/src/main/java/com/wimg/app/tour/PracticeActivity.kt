@@ -94,6 +94,9 @@ class PracticeActivity : FragmentActivity() {
     companion object {
         /** Starts a tour from the main app (Einstellungen, Neuigkeiten). */
         fun start(context: Context, tourId: String) {
+            // A tour taken counts as offered: its hint in the bar doesn't come back.
+            val prefs = context.getSharedPreferences("wimg", 0)
+            prefs.edit().putStringSet("wimg_tours_offered", prefs.getStringSet("wimg_tours_offered", emptySet()).orEmpty() + tourId).apply()
             val i = Intent(context, PracticeActivity::class.java)
                 .putExtra(Practice.EXTRA_TOUR, tourId)
                 .putExtra(Practice.EXTRA_LOCALE, LocaleState.locale)

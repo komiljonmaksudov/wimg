@@ -31,11 +31,12 @@ struct UncategorizedView: View {
                         ForEach(Array(groups.prefix(maxRows).enumerated()), id: \.element.key) { i, g in
                             if i > 0 { RowDivider() }
                             WimgRow(title: g.title, desc: g.count == 1 ? L("1 Umsatz") : L("%d Umsätze", g.count),
-                                    chevron: true, action: { open = g }) {
+                                    chevron: true, action: { open = g; TourEvents.emit("uncat.picker.open") }) {
                                 EmptyView()
                             } trailing: {
                                 Amount(euros: abs(g.total), color: Wimg.text, showPlus: false)
                             }
+                            .tourTarget(i == 0 ? "uncat.row.0" : nil)
                         }
                     }
                 }
@@ -45,7 +46,7 @@ struct UncategorizedView: View {
                 .padding(.top, 8)
             }
         }
-        .task { await load() }
+        .task { TourEvents.emit("nav.uncategorized"); await load() }
         .onReceive(NotificationCenter.default.publisher(for: .wimgDataChanged)) { _ in Task { await load() } }
         .sheet(item: $open) { g in
             CategorySheet(title: g.title, detail: g.count == 1 ? L("1 Umsatz") : L("%d Umsätze", g.count),
@@ -65,10 +66,12 @@ struct UncategorizedView: View {
         guard category != 0 else { return }
         let others = (try? LibWimg.setCategory(id: g.id, category: UInt8(category))) ?? 0
         Changes.bump()
+        TourEvents.emit("uncat.sorted")
         let label = L(WimgCategory.from(category).name)
         Dock.shared.undo(L("%s sortiert", g.title), sub: others > 0 ? "\(label) · " + L("+%d weitere", others) : label) {
             _ = LibWimg.undo()
             Changes.bump()
+            TourEvents.emit("undo.done")
         }
     }
 

@@ -99,6 +99,8 @@ enum BackgroundRefresh {
         // Always schedule the next run first — even if this one fails or is
         // killed, the chain keeps going.
         schedule()
+        // A tour is open: no bank fetch into the practice database.
+        if Practice.active { task.setTaskCompleted(success: true); return }
 
         // Every bank login with a saved PIN, one after another.
         let logins = BankConnections.all().compactMap { c -> (BankConnection, String)? in

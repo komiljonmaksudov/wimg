@@ -32,6 +32,7 @@ struct SettingsView: View {
             security
             categories
             data
+            tours
             about
         }
         .navigationDestination(for: SettingsSubpage.self) { page in
@@ -234,6 +235,24 @@ struct SettingsView: View {
         .background(Wimg.card, in: RoundedRectangle(cornerRadius: WimgShape.group, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: WimgShape.group, style: .continuous).stroke(Wimg.danger.opacity(0.35), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: WimgShape.group, style: .continuous))
+    }
+
+    /// "Zeig's mir": each tour runs the real screens on made-up data (Tour/Practice.swift).
+    @ViewBuilder private var tours: some View {
+        let list = LibWimg.tourList()
+        if !list.isEmpty {
+            GroupLabel(text: L("Zeig's mir"))
+            WimgGroup {
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                    if i > 0 { RowDivider() }
+                    WimgRow(title: L(t.title),
+                            desc: L(t.desc) + (t.seconds > 0 ? " · " + L("ca. %d Sekunden", t.seconds) : ""),
+                            chevron: true,
+                            action: { PracticeSession.shared.start(t.id) })
+                }
+            }
+            QuietLine(text: L("Mit Beispieldaten. Deine eigenen Daten bleiben unberührt."))
+        }
     }
 
     @ViewBuilder private var about: some View {

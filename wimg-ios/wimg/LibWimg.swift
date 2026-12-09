@@ -487,6 +487,64 @@ final class LibWimg {
         }
     }
 
+    // MARK: - Practice and tours ("Zeig's mir", docs/show-me-tours.md)
+
+    /// Only a database inside `dir` opens from now on; sync and bank calls refuse.
+    static func practiceBegin(dir: String) -> Bool {
+        withWimgAbi {
+            let bytes = Array(dir.utf8)
+            let rc = bytes.withUnsafeBufferPointer { wimg_practice_begin($0.baseAddress, UInt32($0.count)) }
+            if rc == 0 { isInitialized = false }
+            return rc == 0
+        }
+    }
+
+    /// Closes the practice database and turns the guard off.
+    static func practiceEnd() {
+        withWimgAbi {
+            wimg_practice_end()
+            isInitialized = false
+        }
+    }
+
+    /// Made-up data (the same set as Android), deterministic for the day.
+    @discardableResult
+    static func seedDemo(today: Date = Date()) -> Bool {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: today)
+        let ymd = UInt32(c.year! * 10000 + c.month! * 100 + c.day!)
+        return withWimgAbi { wimg_seed_demo(ymd) == 0 }
+    }
+
+    static func tourList() -> [TourDef] {
+        withWimgAbi {
+            guard let ptr = wimg_tour_list() else { return [] }
+            defer { wimg_free(ptr, 0) }
+            return (try? decodeLengthPrefixed(ptr)) ?? []
+        }
+    }
+
+    static func tourGet(_ id: String) -> TourDef? {
+        withWimgAbi {
+            let bytes = Array(id.utf8)
+            let ptr = bytes.withUnsafeBufferPointer { wimg_tour_get($0.baseAddress, UInt32($0.count)) }
+            guard let ptr else { return nil }
+            defer { wimg_free(ptr, 0) }
+            return try? decodeLengthPrefixed(ptr)
+        }
+    }
+
+    /// The step after an event (libwimg's step logic; -1 = skipped, count = done).
+    static func tourStep(_ id: String, step: Int, event: String) -> Int {
+        withWimgAbi {
+            let i = Array(id.utf8), e = Array(event.utf8)
+            return Int(i.withUnsafeBufferPointer { ib in
+                e.withUnsafeBufferPointer { eb in
+                    wimg_tour_step(ib.baseAddress, UInt32(ib.count), Int32(step), eb.baseAddress, UInt32(eb.count))
+                }
+            })
+        }
+    }
+
     struct FintsReport: Decodable { let to: String; let subject: String; let body: String }
 
     /// The bank error report for a mailto the user sends themselves; libwimg builds
@@ -758,7 +816,11 @@ final class LibWimg {
         return UInt32(y * 10000 + m * 100 + d)
     }
 
+    /// Set while a "Zeig's mir" tour runs: the practice database (Tour/Practice.swift).
+    nonisolated(unsafe) static var pathOverride: String?
+
     private static func dbPath() -> String {
+        if let p = pathOverride { return p }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         // The App Review recording (wimgUITests) runs on a phone with real data:
         // it gets its own file, the real database is never opened.
