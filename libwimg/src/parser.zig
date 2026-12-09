@@ -791,19 +791,25 @@ fn parseEnglishAmount(s: []const u8) ?i64 {
 /// which FinTS and the Comdirect CSV deliver, and each byte becomes its code
 /// point. Transaction ids are hashed from the raw bytes, not from this, so the
 /// conversion never changes an id.
+/// Control bytes (form feed, NUL, ...) shown as a space; tab and newlines stay.
+fn visible(c: u8) u8 {
+    return if (c < 0x20 and c != '\t' and c != '\n' and c != '\r') ' ' else c;
+}
+
 pub fn toUtf8(dst: []u8, src: []const u8) usize {
     if (std.unicode.utf8ValidateSlice(src)) {
         var n = @min(src.len, dst.len);
         // Don't end inside a multi-byte character.
         while (n > 0 and n < src.len and (src[n] & 0xC0) == 0x80) n -= 1;
         @memcpy(dst[0..n], src[0..n]);
+        for (dst[0..n]) |*c| c.* = visible(c.*);
         return n;
     }
     var w: usize = 0;
     for (src) |b| {
         if (b < 0x80) {
             if (w + 1 > dst.len) break;
-            dst[w] = b;
+            dst[w] = visible(b);
             w += 1;
         } else {
             if (w + 2 > dst.len) break;
@@ -819,6 +825,14 @@ test "toUtf8: ISO-8859-1 umlauts become UTF-8" {
     var buf: [16]u8 = undefined;
     const n = toUtf8(&buf, "M\xdcNCHEN");
     try std.testing.expectEqualStrings("MÜNCHEN", buf[0..n]);
+}
+
+test "toUtf8: control bytes become spaces, tab and newline stay" {
+    var buf: [16]u8 = undefined;
+    const n = toUtf8(&buf, "A\x0cB\x00C\tD\nE");
+    try std.testing.expectEqualStrings("A B C\tD\nE", buf[0..n]);
+    const m = toUtf8(&buf, "\xdc\x05");
+    try std.testing.expectEqualStrings("Ü ", buf[0..m]);
 }
 
 test "toUtf8: valid UTF-8 is kept and never cut mid-character" {

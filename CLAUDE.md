@@ -42,6 +42,7 @@ Licence: MIT (`LICENSE`).
 - **Supply-chain defense:** `bunfig.toml` at repo root sets `minimumReleaseAge = 604800` (7 days). Bun refuses to install any package version published less than a week ago. Bypass for urgent upgrades with `BUN_INSTALL_MINIMUM_RELEASE_AGE=0 bun install`.
 - **Everyday commands:** `make` lists them (`test`, `check`, `ios`, `android`, `i18n`, `deploy*`, `release-*`)
 - **Tests:** `zig build test` in `libwimg/` and `wimg-sync-zig/`
+- **Fuzzing:** `libwimg/src/fuzz.zig` (MT940, CAMT, CSV); `zig build test` runs its seeds, `zig build fuzz --fuzz=300K [-Dfuzz-only="fuzz CAMT"]` fuzzes. A new bank or file format → add a sample seed there
 - **Release:** `scripts/release.sh` — version from Android `versionName`, bumps it + iOS `MARKETING_VERSION`, changelog (filters chore/ci/build), commit, tag, `--push`
 - **Build iOS / Android:** `scripts/build-ios.sh` (XCFramework) / `scripts/build-android.sh` (libwimg.so + libwimg-jni.so)
 - **CI:** `.github/workflows/release.yml` — check (incl. translation-table diff) → iOS (TestFlight), Android, sync server → GitHub release. CI never deploys; `./scripts/deploy-server.sh` ships site + sync server from a Mac.

@@ -419,19 +419,18 @@ fn dateOrdinal(d: Date) i64 {
 }
 
 fn parseIsoDate(raw: []const u8) ?Date {
-    if (raw.len >= 10 and raw[4] == '-' and raw[7] == '-') {
-        const year = std.fmt.parseInt(u16, raw[0..4], 10) catch return null;
-        const month = std.fmt.parseInt(u8, raw[5..7], 10) catch return null;
-        const day = std.fmt.parseInt(u8, raw[8..10], 10) catch return null;
-        return .{ .year = year, .month = month, .day = day };
-    }
-    if (raw.len >= 8) {
-        const year = std.fmt.parseInt(u16, raw[0..4], 10) catch return null;
-        const month = std.fmt.parseInt(u8, raw[4..6], 10) catch return null;
-        const day = std.fmt.parseInt(u8, raw[6..8], 10) catch return null;
-        return .{ .year = year, .month = month, .day = day };
-    }
-    return null;
+    const parts: [3][]const u8 = if (raw.len >= 10 and raw[4] == '-' and raw[7] == '-')
+        .{ raw[0..4], raw[5..7], raw[8..10] }
+    else if (raw.len >= 8)
+        .{ raw[0..4], raw[4..6], raw[6..8] }
+    else
+        return null;
+    const year = std.fmt.parseInt(u16, parts[0], 10) catch return null;
+    const month = std.fmt.parseInt(u8, parts[1], 10) catch return null;
+    const day = std.fmt.parseInt(u8, parts[2], 10) catch return null;
+    // A bank never sends month 13; garbage must not become a stored date.
+    if (month < 1 or month > 12 or day < 1 or day > 31) return null;
+    return .{ .year = year, .month = month, .day = day };
 }
 
 fn parseIsoAmount(raw: []const u8) ?i64 {

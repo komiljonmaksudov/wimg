@@ -118,6 +118,7 @@ fn parseTxnLine(data: []const u8, txn: *Transaction) bool {
     const year = parseDigits2(data[0..2]) orelse return false;
     const month = parseDigits2(data[2..4]) orelse return false;
     const day = parseDigits2(data[4..6]) orelse return false;
+    if (month < 1 or month > 12 or day < 1 or day > 31) return false;
 
     txn.date = .{
         .year = if (year < 80) 2000 + @as(u16, year) else 1900 + @as(u16, year),
