@@ -65,7 +65,6 @@ int32_t wimg_auto_categorize(void);
 
 // --- Summaries ---
 
-
 // --- Debts ---
 
 // Get all debts as a length-prefixed JSON array.
@@ -285,7 +284,18 @@ const uint8_t *wimg_fints_get_tan_media(void);
 // Must be called before wimg_fints_fetch if bank requires medium selection.
 const uint8_t *wimg_fints_set_tan_medium(const uint8_t *data, uint32_t len);
 
-
+// Practice ("Zeig's mir" tours, docs/show-me-tours.md). In practice only a
+// database inside `dir` opens; sync (get/apply changes, derive key) and every
+// wimg_fints_* call refuse.
+int32_t wimg_practice_begin(const uint8_t *dir, uint32_t dir_len);
+void wimg_practice_end(void);
+int32_t wimg_practice_active(void);
+// Made-up data (demo and practice), deterministic for the day (YYYYMMDD).
+int32_t wimg_seed_demo(uint32_t today_ymd);
+// Tours: list, one tour's JSON, and the step after an event.
+const uint8_t *wimg_tour_list(void);
+const uint8_t *wimg_tour_get(const uint8_t *id, uint32_t id_len);
+int32_t wimg_tour_step(const uint8_t *id, uint32_t id_len, int32_t step, const uint8_t *event, uint32_t event_len);
 
 #ifdef __cplusplus
 }

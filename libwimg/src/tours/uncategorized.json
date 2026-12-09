@@ -1,0 +1,19 @@
+{
+  "id": "uncategorized",
+  "version": 1,
+  "title": "Händler auf einmal sortieren",
+  "desc": "Eine Kategorie für alle Umsätze eines Händlers, und zurück.",
+  "start": "home",
+  "seconds": 40,
+  "steps": [
+    { "target": "home.uncategorized", "title": "Unkategorisiert", "text": "Hier stehen deine Ausgaben ohne Kategorie. Tippe drauf.", "gesture": "tap", "event": "nav.uncategorized" },
+    { "target": "uncat.row.0", "title": "Ein Händler", "text": "Alle Umsätze eines Händlers stehen in einer Zeile. Tippe sie an.", "gesture": "tap", "event": "uncat.picker.open" },
+    { "target": "category.panel", "title": "Kategorie wählen", "text": "Wähle eine Kategorie, zum Beispiel Essen gehen.", "gesture": "tap", "event": "uncat.sorted" },
+    { "target": "dock.undo", "title": "Alle auf einmal", "text": "Alle Umsätze des Händlers sind sortiert. Nimm es zurück.", "gesture": "tap", "event": "undo.done" }
+  ],
+  "end": {
+    "title": "Geschafft",
+    "text": "Du hast alle Umsätze eines Händlers auf einmal sortiert und es zurückgenommen. Die Kategorie gilt auch für seine neuen Umsätze.",
+    "where": "Übersicht › Unkategorisiert"
+  }
+}

@@ -83,6 +83,15 @@ export fn wimg_touch_device(data: [*]const u8, len: u32) i32      // {"id","name
 export fn wimg_get_devices() ?[*]const u8                         // [{"id","name","kind","last_seen"}]
 export fn wimg_remove_device(id: [*]const u8, id_len: u32) i32
 
+// Practice + tours ("Zeig's mir", docs/show-me-tours.md; practice.zig, tour.zig)
+export fn wimg_practice_begin(dir: [*]const u8, dir_len: u32) i32   // only a DB inside dir opens; sync + FinTS refuse
+export fn wimg_practice_end() void
+export fn wimg_practice_active() i32
+export fn wimg_seed_demo(today_ymd: u32) i32                        // made-up data (demo + practice), deterministic per day
+export fn wimg_tour_list() ?[*]const u8                             // [tour JSON, …]
+export fn wimg_tour_get(id: [*]const u8, id_len: u32) ?[*]const u8
+export fn wimg_tour_step(id: [*]const u8, id_len: u32, step: i32, ev: [*]const u8, ev_len: u32) i32  // next step; -1 skipped
+
 // Export + raw SQL (MCP `query`)
 export fn wimg_export_csv() ?[*]const u8
 export fn wimg_export_db() ?[*]const u8

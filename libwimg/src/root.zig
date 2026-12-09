@@ -6,6 +6,8 @@ const parser = @import("parser.zig");
 const categories = @import("categories.zig");
 const summary = @import("summary.zig");
 const period = @import("period.zig");
+const practice = @import("practice.zig");
+const tour = @import("tour.zig");
 const crypto = @import("crypto.zig");
 const recurring = @import("recurring.zig");
 const import_mod = @import("import.zig");
@@ -80,6 +82,11 @@ export fn wimg_get_error() ?[*]const u8 {
 
 /// Initialize the database. Returns 0 on success, -1 on error.
 export fn wimg_init(path: [*:0]const u8) i32 {
+    // Practice ("Zeig's mir"): only the practice database, never the real one.
+    if (!practice.allowsPath(std.mem.sliceTo(path, 0))) {
+        setError("wimg_init: refused outside the practice folder", .{});
+        return -1;
+    }
     if (global_db != null) {
         global_db.?.close();
     }
@@ -1177,6 +1184,10 @@ export fn wimg_redo() ?[*]const u8 {
 
 /// Get all rows changed since `since_ts` (unix ms). Returns length-prefixed JSON.
 export fn wimg_get_changes(since_ts: i64) ?[*]const u8 {
+    if (practice.active()) {
+        setError("wimg_get_changes: off in practice", .{});
+        return null;
+    }
     var database = global_db orelse {
         setError("wimg_get_changes: database not initialized", .{});
         return null;
@@ -1209,6 +1220,10 @@ export fn wimg_get_changes(since_ts: i64) ?[*]const u8 {
 
 /// Apply incoming sync changes (JSON). Returns count of applied rows, or -1 on error.
 export fn wimg_apply_changes(data: [*]const u8, len: u32) i32 {
+    if (practice.active()) {
+        setError("wimg_apply_changes: off in practice", .{});
+        return -1;
+    }
     var database = global_db orelse {
         setError("wimg_apply_changes: database not initialized", .{});
         return -1;
@@ -1627,6 +1642,244 @@ export fn wimg_close() void {
 }
 
 /// Free a pointer previously returned by other wimg_ functions.
+// ============================================================
+// Practice ("Zeig's mir" tours, docs/show-me-tours.md)
+// ============================================================
+
+/// Practice mode on for this process: from now on only a database inside `dir`
+/// opens, and sync and bank calls refuse. Close the real database first
+/// (Android: the practice process never opened it). 0 ok, -1 bad folder.
+export fn wimg_practice_begin(dir_ptr: [*]const u8, dir_len: u32) i32 {
+    if (!practice.begin(dir_ptr[0..dir_len])) {
+        setError("wimg_practice_begin: folder missing", .{});
+        return -1;
+    }
+    if (global_db) |*d| {
+        d.close();
+        global_db = null;
+    }
+    return 0;
+}
+
+/// Leaves practice: closes the practice database. The shell deletes the folder
+/// and opens the real database again (iOS); Android's practice process just ends.
+export fn wimg_practice_end() void {
+    if (global_db) |*d| {
+        d.close();
+        global_db = null;
+    }
+    practice.end();
+}
+
+export fn wimg_practice_active() i32 {
+    return if (practice.active()) 1 else 0;
+}
+
+/// Made-up data for demo mode and practice (one set for both apps; was
+/// DemoDataService in each). Four months up to `today_ymd`: salary on the 27th,
+/// rent, subscriptions, shops, a cash account, and for the Unkategorisiert tour
+/// one merchant with four uncategorised bookings today ("KIOSK AM BAHNHOF").
+/// Deterministic for a day. Gehaltsmonat on. 0 ok, -1 on error.
+export fn wimg_seed_demo(today_ymd: u32) i32 {
+    if (global_db == null) {
+        setError("wimg_seed_demo: database not initialized", .{});
+        return -1;
+    }
+    const S = struct {
+        var csv: [128 * 1024]u8 = undefined;
+    };
+    var w = std.Io.Writer.fixed(&S.csv);
+    seedCsv(&w, today_ymd) catch {
+        setError("wimg_seed_demo: csv too big", .{});
+        return -1;
+    };
+    const csv = w.buffered();
+    const res = wimg_import_csv(csv.ptr, @intCast(csv.len)) orelse return -1;
+    wimg_free(res, 0);
+
+    // A second account: cash entered by hand.
+    const cash = [_]struct { back: u32, desc: []const u8, cents: i64 }{
+        .{ .back = 2, .desc = "WOCHENMARKT", .cents = -1840 },
+        .{ .back = 6, .desc = "BAECKEREI MUSTERMANN", .cents = -760 },
+        .{ .back = 11, .desc = "FLOHMARKT", .cents = -2500 },
+    };
+    for (cash) |c| {
+        var db: [10]u8 = undefined;
+        const d = std.fmt.bufPrint(&db, "{s}", .{isoDate(seedDaysBefore(today_ymd, c.back))}) catch continue;
+        const acct = "Bargeld";
+        _ = wimg_add_manual_transaction(d.ptr, @intCast(d.len), c.desc.ptr, @intCast(c.desc.len), c.cents, 0, acct.ptr, acct.len);
+    }
+    _ = wimg_auto_categorize();
+    _ = wimg_detect_recurring();
+    const mode = "salary";
+    _ = wimg_set_period_mode(mode.ptr, mode.len, 0);
+    const key = "MUSTER GMBH GEHALT";
+    _ = wimg_salary_answer(key.ptr, key.len, 1);
+    return 0;
+}
+
+/// The tours: [{id, title, desc, seconds, steps}] for the "Zeig's mir" list.
+export fn wimg_tour_list() ?[*]const u8 {
+    const S = struct {
+        var buf: [8 * 1024]u8 = undefined;
+    };
+    var w = std.Io.Writer.fixed(&S.buf);
+    w.writeByte('[') catch return null;
+    for (tour.tours, 0..) |t, i| {
+        if (i > 0) w.writeByte(',') catch return null;
+        w.writeAll(std.mem.trim(u8, t.json, " \n")) catch return null;
+    }
+    w.writeByte(']') catch return null;
+    return makeLengthPrefixed(w.buffered());
+}
+
+/// One tour's JSON (steps with target, text, event; the end card), null if unknown.
+export fn wimg_tour_get(id_ptr: [*]const u8, id_len: u32) ?[*]const u8 {
+    const json = tour.find(id_ptr[0..id_len]) orelse {
+        setError("wimg_tour_get: unknown tour", .{});
+        return null;
+    };
+    return makeLengthPrefixed(json);
+}
+
+/// The step after an event (0-based; = step count when done, -1 when skipped).
+/// Events: the current step's event, "reset", "skip"; others change nothing.
+export fn wimg_tour_step(id_ptr: [*]const u8, id_len: u32, step: i32, ev_ptr: [*]const u8, ev_len: u32) i32 {
+    return tour.next(id_ptr[0..id_len], step, ev_ptr[0..ev_len]);
+}
+
+const month_names = [_][]const u8{ "", "JANUAR", "FEBRUAR", "MAERZ", "APRIL", "MAI", "JUNI", "JULI", "AUGUST", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DEZEMBER" };
+
+fn daysIn(y: u32, m: u32) u32 {
+    return switch (m) {
+        2 => if ((y % 4 == 0 and y % 100 != 0) or y % 400 == 0) 29 else 28,
+        4, 6, 9, 11 => 30,
+        else => 31,
+    };
+}
+
+fn seedDaysBefore(ymd: u32, n: u32) u32 {
+    var y = ymd / 10000;
+    var m = (ymd / 100) % 100;
+    var d = ymd % 100;
+    var left = n;
+    while (left > 0) : (left -= 1) {
+        if (d > 1) d -= 1 else {
+            if (m > 1) m -= 1 else {
+                m = 12;
+                y -= 1;
+            }
+            d = daysIn(y, m);
+        }
+    }
+    return y * 10000 + m * 100 + d;
+}
+
+fn isoDate(ymd: u32) [10]u8 {
+    var b: [10]u8 = undefined;
+    _ = std.fmt.bufPrint(&b, "{d:0>4}-{d:0>2}-{d:0>2}", .{ ymd / 10000, (ymd / 100) % 100, ymd % 100 }) catch unreachable;
+    return b;
+}
+
+fn seedRow(w: *std.Io.Writer, ymd: u32, desc: []const u8, cents: i64) !void {
+    const a: u64 = @abs(cents);
+    const eur = a / 100;
+    try w.print("\"{d:0>2}.{d:0>2}.{d:0>4}\";\"{d:0>2}.{d:0>2}.{d:0>4}\";\"Lastschrift\";\"{s}\";\"{s}", .{
+        ymd % 100, (ymd / 100) % 100, ymd / 10000, ymd % 100, (ymd / 100) % 100, ymd / 10000, desc, if (cents < 0) "-" else "",
+    });
+    if (eur >= 1000) try w.print("{d}.{d:0>3}", .{ eur / 1000, eur % 1000 }) else try w.print("{d}", .{eur});
+    try w.print(",{d:0>2}\"\n", .{a % 100});
+}
+
+fn seedCsv(w: *std.Io.Writer, today: u32) !void {
+    var prng = std.Random.DefaultPrng.init(today);
+    const r = prng.random();
+    try w.writeAll("\"Buchungstag\";\"Wertstellung (Valuta)\";\"Vorgang\";\"Buchungstext\";\"Umsatz in EUR\"\n");
+    const fixed = [_]struct { desc: []const u8, cents: ?i64, day: ?u32 }{
+        .{ .desc = "MUSTER GMBH GEHALT {M} {Y}", .cents = 325_000, .day = 27 },
+        .{ .desc = "MIETE {M} {Y} HAUSVERWALTUNG MUSTERSTADT", .cents = -95_000, .day = null },
+        .{ .desc = "GRUENSTROM AG STROM GAS", .cents = null, .day = null },
+        .{ .desc = "FLIMMERKISTE STREAMING", .cents = -1_799, .day = null },
+        .{ .desc = "KLANGWELLE STREAMING", .cents = -999, .day = null },
+        .{ .desc = "MUSTER VERSICHERUNG AG", .cents = -8_950, .day = null },
+        .{ .desc = "RUNDFUNKBEITRAG", .cents = -1_836, .day = null },
+        .{ .desc = "FUNKLINE MOBILFUNK", .cents = -3_999, .day = null },
+    };
+    const frequent = [_]struct { desc: []const u8, min: i64, max: i64, fmin: u32, fmax: u32 }{
+        .{ .desc = "SUPERMARKT AM PARK {ID}//MUSTERSTADT/DE", .min = -8_500, .max = -1_500, .fmin = 3, .fmax = 4 },
+        .{ .desc = "KORNFELD SUPERMARKT", .min = -4_500, .max = -1_200, .fmin = 2, .fmax = 3 },
+        .{ .desc = "FRISCHE ECKE SUPERMARKT {ID}", .min = -5_500, .max = -800, .fmin = 2, .fmax = 3 },
+        .{ .desc = "DROGERIE SONNENSCHEIN", .min = -2_500, .max = -500, .fmin = 1, .fmax = 2 },
+        .{ .desc = "MUSTERSTADT VERKEHRSBETRIEBE", .min = -4_500, .max = -1_500, .fmin = 1, .fmax = 2 },
+    };
+    const occasional = [_]struct { desc: []const u8, min: i64, max: i64 }{
+        .{ .desc = "PIZZERIA BELLA LUNA", .min = -3_500, .max = -1_200 },
+        .{ .desc = "KAUFHAUS ZENTRUM", .min = -12_000, .max = -1_500 },
+        .{ .desc = "DROGERIE AM ECK", .min = -2_000, .max = -500 },
+        .{ .desc = "APOTHEKE AM MARKT", .min = -3_000, .max = -500 },
+        .{ .desc = "MUSTERVERSAND ERSTATTUNG", .min = 1_990, .max = 4_990 },
+    };
+    var y = today / 10000;
+    var m = (today / 100) % 100;
+    var off: u32 = 0;
+    while (off < 4) : (off += 1) {
+        const max_day = daysIn(y, m);
+        const base = y * 10000 + m * 100;
+        for (fixed) |f| {
+            const day = f.day orelse r.intRangeAtMost(u32, 1, @min(5, max_day));
+            const cents = f.cents orelse r.intRangeAtMost(i64, -11_500, -9_500);
+            var db: [96]u8 = undefined;
+            const desc = seedFill(&db, f.desc, month_names[m], y, 0);
+            if (base + @min(day, max_day) <= today) try seedRow(w, base + @min(day, max_day), desc, cents);
+        }
+        for (frequent) |f| {
+            var k = r.intRangeAtMost(u32, f.fmin, f.fmax);
+            while (k > 0) : (k -= 1) {
+                const day = r.intRangeAtMost(u32, 1, max_day);
+                var db: [96]u8 = undefined;
+                const desc = seedFill(&db, f.desc, "", y, r.intRangeAtMost(u32, 10000, 99999));
+                if (base + day <= today) try seedRow(w, base + day, desc, r.intRangeAtMost(i64, f.min, f.max));
+            }
+        }
+        for (occasional) |o| {
+            var k = r.intRangeAtMost(u32, 0, 2);
+            while (k > 0) : (k -= 1) {
+                const day = r.intRangeAtMost(u32, @min(5, max_day), max_day);
+                if (base + day <= today) try seedRow(w, base + day, o.desc, r.intRangeAtMost(i64, o.min, o.max));
+            }
+        }
+        if (m > 1) m -= 1 else {
+            m = 12;
+            y -= 1;
+        }
+    }
+    // The Unkategorisiert tour: one merchant, four bookings, all today so they
+    // are in the current period whatever day it is.
+    for ([_]i64{ -2_890, -3_450, -2_190, -3_980 }) |cents| try seedRow(w, today, "KIOSK AM BAHNHOF", cents);
+}
+
+/// `{M}` → month name, `{Y}` → year, `{ID}` → id.
+fn seedFill(buf: []u8, tmpl: []const u8, month: []const u8, year: u32, id: u32) []const u8 {
+    var w = std.Io.Writer.fixed(buf);
+    var i: usize = 0;
+    while (i < tmpl.len) {
+        if (std.mem.startsWith(u8, tmpl[i..], "{M}")) {
+            w.writeAll(month) catch break;
+            i += 3;
+        } else if (std.mem.startsWith(u8, tmpl[i..], "{Y}")) {
+            w.print("{d}", .{year}) catch break;
+            i += 3;
+        } else if (std.mem.startsWith(u8, tmpl[i..], "{ID}")) {
+            w.print("{d}", .{id}) catch break;
+            i += 4;
+        } else {
+            w.writeByte(tmpl[i]) catch break;
+            i += 1;
+        }
+    }
+    return w.buffered();
+}
+
 export fn wimg_free(ptr: [*]const u8, len: u32) void {
     _ = len;
     _ = ptr;
@@ -1801,6 +2054,10 @@ export fn wimg_query(sql_ptr: [*]const u8, sql_len: u32) ?[*]const u8 {
 /// Derive a 32-byte encryption key from a sync key using HKDF-SHA256.
 /// Returns a length-prefixed 32-byte key, or null on error.
 export fn wimg_derive_key(sync_key_ptr: [*]const u8, sync_key_len: u32) ?[*]const u8 {
+    if (practice.active()) {
+        setError("wimg_derive_key: off in practice", .{});
+        return null;
+    }
     const sync_key = sync_key_ptr[0..sync_key_len];
     const key = crypto.deriveKey(sync_key);
     return makeLengthPrefixed(&key);
@@ -2157,6 +2414,10 @@ fn normalizeTouchdownToken(raw: []const u8, out_buf: []u8) []const u8 {
 /// Connect to a bank via FinTS. Input JSON: {"blz":"...","user":"...","pin":"..."}
 /// Returns length-prefixed JSON: {"status":"ok"} or {"status":"tan_required","challenge":"..."}
 fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
+    if (practice.active()) {
+        setError("wimg_fints_connect: off in practice", .{});
+        return null;
+    }
     const json = data[0..len];
 
     const blz = jsonExtractString(json, "\"blz\"") orelse {
@@ -2284,6 +2545,10 @@ fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
 /// Submit a TAN. Input JSON: {"tan":"123456"}
 /// Returns length-prefixed JSON: {"status":"ok"} or {"status":"error","message":"..."}
 fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
+    if (practice.active()) {
+        setError("wimg_fints_send_tan: off in practice", .{});
+        return null;
+    }
     const json = data[0..len];
     const tan = jsonExtractString(json, "\"tan\"") orelse {
         setError("wimg_fints_send_tan: missing tan field", .{});
@@ -2718,6 +2983,10 @@ test "sign-in: only a refused login counts as a wrong PIN" {
 }
 
 fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
+    if (practice.active()) {
+        setError("wimg_fints_fetch: off in practice", .{});
+        return null;
+    }
     var database = global_db orelse {
         setError("wimg_fints_fetch: database not initialized", .{});
         return null;
@@ -3254,6 +3523,10 @@ fn wimg_fints_get_banks() callconv(.c) ?[*]const u8 {
 /// - success: {"status":"ok","media":[{"name":"...","status":1},...]}
 /// - error:   {"status":"error","message":"..."}
 fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8 {
+    if (practice.active()) {
+        setError("wimg_fints_get_tan_media: off in practice", .{});
+        return null;
+    }
     if (!fints_session.tan_medium_required) {
         // Bank does not require TAN medium selection.
         return makeLengthPrefixed("{\"status\":\"ok\",\"media\":[]}");
@@ -3360,6 +3633,10 @@ fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8 {
 /// Input JSON: {"name":"iPhone von Max"}
 /// This must be called before wimg_fints_fetch if the bank requires medium selection.
 fn wimg_fints_set_tan_medium(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
+    if (practice.active()) {
+        setError("wimg_fints_set_tan_medium: off in practice", .{});
+        return null;
+    }
     const json = data[0..len];
     const name = jsonExtractString(json, "\"name\"") orelse {
         return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"Missing name field\"}");
@@ -3710,4 +3987,72 @@ test "uncategorised spending grouped by merchant, largest first; a tap sorts the
     _ = try database.setCategory("a1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 32, 2);
     const m = (try database.uncategorizedGroupsJson(&buf, null, 0, 0, 0)).?;
     try std.testing.expect(std.mem.indexOf(u8, buf[0..m], "MUSTERBAECK") == null);
+}
+
+test "seed: made-up data with the tour merchant first in Unkategorisiert" {
+    try std.testing.expectEqual(@as(i32, 0), wimg_init(":memory:"));
+    defer wimg_close();
+    try std.testing.expectEqual(@as(i32, 0), wimg_seed_demo(20261209));
+    const p = wimg_get_uncategorized("", 0, 20261201, 20261209) orelse return error.NoResult;
+    defer wimg_free(p, 0);
+    const len = std.mem.readInt(u32, p[0..4], .little);
+    const json = p[4 .. 4 + len];
+    // Largest first: the kiosk with its four bookings leads.
+    const first = std.mem.indexOf(u8, json, "\"title\"") orelse return error.Empty;
+    try std.testing.expect(std.mem.indexOf(u8, json[first..@min(json.len, first + 80)], "KIOSK AM BAHNHOF") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"count\":4") != null);
+}
+
+test "seed: the same day gives the same data" {
+    var a: [128 * 1024]u8 = undefined;
+    var b: [128 * 1024]u8 = undefined;
+    var wa = std.Io.Writer.fixed(&a);
+    var wb = std.Io.Writer.fixed(&b);
+    try seedCsv(&wa, 20261209);
+    try seedCsv(&wb, 20261209);
+    try std.testing.expectEqualStrings(wa.buffered(), wb.buffered());
+    // Nothing after today: every row's date (DD.MM.YYYY) is on or before it.
+    var lines = std.mem.splitScalar(u8, wa.buffered(), '\n');
+    _ = lines.next(); // header
+    var rows: usize = 0;
+    while (lines.next()) |line| {
+        if (line.len < 11) continue;
+        const d = try std.fmt.parseInt(u32, line[1..3], 10);
+        const m = try std.fmt.parseInt(u32, line[4..6], 10);
+        const y = try std.fmt.parseInt(u32, line[7..11], 10);
+        try std.testing.expect(y * 10000 + m * 100 + d <= 20261209);
+        rows += 1;
+    }
+    try std.testing.expect(rows > 60);
+}
+
+test "practice: real database, sync and bank all refused" {
+    var tb: [64]u8 = undefined;
+    const t = "/tmp/wimg-practice-root-XXXXXX";
+    @memcpy(tb[0..t.len], t);
+    tb[t.len] = 0;
+    const dir = std.mem.sliceTo(practice_test_mkdtemp(@ptrCast(&tb)) orelse return error.Tmp, 0);
+    try std.testing.expectEqual(@as(i32, 0), wimg_practice_begin(dir.ptr, @intCast(dir.len)));
+    defer wimg_practice_end();
+    try std.testing.expectEqual(@as(i32, 1), wimg_practice_active());
+    // The real database (outside the folder) doesn't open.
+    try std.testing.expectEqual(@as(i32, -1), wimg_init("/tmp/wimg-real-should-not-open.db"));
+    // The practice database does.
+    var pb: [96]u8 = undefined;
+    const pdb = try std.fmt.bufPrint(pb[0..95], "{s}/wimg.db", .{dir});
+    pb[pdb.len] = 0;
+    try std.testing.expectEqual(@as(i32, 0), wimg_init(@ptrCast(&pb)));
+    // Nothing leaves: sync and bank refuse.
+    try std.testing.expect(wimg_get_changes(0) == null);
+    try std.testing.expectEqual(@as(i32, -1), wimg_apply_changes("[]", 2));
+    try std.testing.expect(wimg_derive_key("k", 1) == null);
+    const conn = "{\"blz\":\"20041177\",\"user\":\"u\",\"pin\":\"p\"}";
+    try std.testing.expect(wimg_fints_connect(conn, conn.len) == null);
+    try std.testing.expect(wimg_fints_fetch("{}", 2) == null);
+    try std.testing.expect(wimg_fints_send_tan("{}", 2) == null);
+}
+
+extern "c" fn mkdtemp(template: [*:0]u8) ?[*:0]u8;
+fn practice_test_mkdtemp(t: [*:0]u8) ?[*:0]u8 {
+    return mkdtemp(t);
 }

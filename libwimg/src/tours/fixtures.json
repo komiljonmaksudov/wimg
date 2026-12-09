@@ -1,0 +1,9 @@
+[
+  { "name": "events in order finish the tour", "tour": "uncategorized", "events": ["nav.uncategorized", "uncat.picker.open", "uncat.sorted", "undo.done"], "step": 4, "done": true },
+  { "name": "an event for a later step is ignored", "tour": "uncategorized", "events": ["uncat.sorted", "nav.uncategorized"], "step": 1, "done": false },
+  { "name": "the same event twice counts once", "tour": "uncategorized", "events": ["nav.uncategorized", "nav.uncategorized"], "step": 1, "done": false },
+  { "name": "reset starts over", "tour": "uncategorized", "events": ["nav.uncategorized", "uncat.picker.open", "reset"], "step": 0, "done": false },
+  { "name": "skip ends the tour", "tour": "uncategorized", "events": ["nav.uncategorized", "skip"], "step": -1, "done": true },
+  { "name": "events after the end change nothing", "tour": "uncategorized", "events": ["nav.uncategorized", "uncat.picker.open", "uncat.sorted", "undo.done", "reset"], "step": 4, "done": true },
+  { "name": "an unknown tour stays at the start", "tour": "nope", "events": ["nav.uncategorized"], "step": 0, "done": false }
+]

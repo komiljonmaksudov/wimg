@@ -207,6 +207,19 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_fuzz_tests.step);
     b.step("fuzz", "Parser fuzz tests (add --fuzz to fuzz)").dependOn(&run_fuzz_tests.step);
 
+    // Practice guard and tour steps ("Zeig's mir", docs/show-me-tours.md).
+    for ([_][]const u8{ "src/practice.zig", "src/tour.zig" }) |file| {
+        const t = b.addTest(.{
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(file),
+                .target = b.resolveTargetQuery(.{}),
+                .optimize = optimize,
+            }),
+        });
+        t.root_module.link_libc = true; // practice.zig: realpath
+        test_step.dependOn(&b.addRunArtifact(t).step);
+    }
+
     const report_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/fints_report.zig"),
