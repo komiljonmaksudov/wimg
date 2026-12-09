@@ -198,6 +198,8 @@ private fun isAuthRejected(r: FintsResult?) = r?.status == "error" && r.message?
 private fun bankText(r: FintsResult?): String = when {
     r == null -> __t("Bank nicht erreichbar. Prüfe die Internetverbindung und versuche es später noch einmal.")
     isAuthRejected(r) -> __t("Die Bank hat die Anmeldung abgelehnt. Bitte Kennung und PIN neu eingeben.")
+    // 9078: the bank doesn't (yet) accept wimg's product registration.
+    (r.codes ?: "").contains("9078") || (r.message ?: "").contains("9078") -> __t("Deine Bank hat wimg noch nicht freigeschaltet. Banken nehmen neue Banking-Apps erst nach und nach auf. Versuch es in ein paar Tagen noch einmal.")
     r.message.isNullOrBlank() -> __t("Die Bank hat den Auftrag nicht ausgeführt.")
     r.message.all { it.code < 128 } && r.message.contains(" failed") -> __t("Die Bank hat den Auftrag nicht ausgeführt.")
     else -> r.message
@@ -448,7 +450,11 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
     var tanFor by remember { mutableStateOf("connect") }
     var tanInput by remember { mutableStateOf("") }
     var media by remember { mutableStateOf<List<TanMedium>>(emptyList()) }
-    var rangeChoice by remember { mutableIntStateOf(365) }
+    // Comdirect (BLZ 200411xx) is the only bank tested beyond 90 days; elsewhere
+    // the second approval's reply isn't read yet (bank review 2026-12-09).
+    fun firstFetchDays() = if (bank?.blz?.startsWith("200411") == true) 365 else 90
+    var rangeChoice by remember { mutableIntStateOf(90) }
+    LaunchedEffect(step) { if (step == Step.Range) rangeChoice = firstFetchDays() }
     var moreOpen by remember { mutableStateOf(false) }
     // "Ältere Umsätze holen": signed in with the saved PIN, then the Zeitraum step.
     var older by remember { mutableStateOf(false) }
@@ -561,7 +567,7 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
         val id = connId ?: return
         val saved = PinStore.get(context, id)
         if (FintsJob.running || busy) return
-        older = true; rangeChoice = 365; error = null
+        older = true; rangeChoice = firstFetchDays(); error = null
         if (saved == null) { setup = true; step = Step.Login; return }
         busy = true
         Dock.show(DockRow(DockKind.Sync, __t("Anmelden"), b.name))
@@ -774,7 +780,7 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
                             Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (on) c.ink else c.text3, CircleShape), contentAlignment = Alignment.Center) {
                                 if (on) Box(Modifier.size(11.dp).clip(CircleShape).background(c.ink))
                             }
-                        }, trailing = { if (days == 365) Text(L("empfohlen"), style = WimgType.desc, color = c.text2) })
+                        }, trailing = { if (days == firstFetchDays()) Text(L("empfohlen"), style = WimgType.desc, color = c.text2) })
                     }
                 }
                 QuietLine(L("Für Umsätze älter als 90 Tage verlangt die Bank oft eine zweite TAN. Dann erscheint der TAN-Schritt noch einmal."))
@@ -878,6 +884,10 @@ private fun BankPicker(banks: List<BankInfo>, onPick: (BankInfo) -> Unit) {
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = barClearance())) {
+            if (q.isNotBlank() && shown.isEmpty()) item {
+                Text(L("Keine Bank gefunden"), style = WimgType.rowTitle, color = c.text, modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp))
+                Text(L("Nicht dabei? Manche Banken bieten kein FinTS an, z. B. N26, Revolut, Trade Republic, C24, bunq und Santander. Dort kannst du eine Datei importieren."), style = WimgType.desc, color = c.text2, modifier = Modifier.padding(horizontal = 4.dp))
+            }
             items(shown, key = { it.blz + it.name }) { b ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(WimgShape.dockAction).clickable { onPick(b) }.padding(horizontal = 4.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(36.dp).clip(WimgShape.iconTile).background(c.neutralTint), contentAlignment = Alignment.Center) {

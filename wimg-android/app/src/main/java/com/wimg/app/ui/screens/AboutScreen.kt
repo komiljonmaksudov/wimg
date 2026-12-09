@@ -487,7 +487,7 @@ private val FAQ = listOf(
     FaqGroup(
         "Bank & TAN",
         listOf(
-            Faq("Welche Banken gehen?", "Fast alle deutschen Banken mit FinTS, rund 1.700. Am meisten getestet ist comdirect. Ohne FinTS kannst du CSV-Dateien von Comdirect, Trade Republic und Scalable importieren."),
+            Faq("Welche Banken gehen?", "Banken mit FinTS, in Deutschland rund 1.700. Getestet ist bisher comdirect; andere Banken sollten gehen, sind aber noch nicht geprüft. Ohne FinTS kannst du CSV-Dateien von Comdirect, Trade Republic und Scalable importieren."),
             Faq("Warum verlangt meine Bank eine TAN?", "Banken verlangen eine TAN beim ersten Anmelden und für Umsätze, die älter als 90 Tage sind. Die Schnellabfrage holt deshalb nur die letzten 90 Tage, meist ohne TAN."),
             Faq("Warum fehlen ältere Umsätze?", "Beim ersten Abruf holt wimg so weit zurück, wie du gewählt hast und deine Bank erlaubt. Danach nur noch die letzten 90 Tage. Ältere Umsätze kannst du per CSV ergänzen."),
             Faq("Wo liegt meine Bank-PIN?", "Nur auf diesem Telefon, und nur, wenn du „PIN merken“ einschaltest. wimg verschlüsselt sie mit einem Schlüssel, der den sicheren Speicher deines Telefons (Android Keystore) nie verlässt. Sie wird nie synchronisiert und landet in keinem Backup."),

@@ -37,6 +37,14 @@ Audience: engineers touching `libwimg/src/fints.zig`, `root.zig`, `mt940.zig`, `
 
 ## Critical Wire-Format Rules
 
+- ING (BLZ 50010517) only accepts one-step (999): its 3920 lists two-step methods,
+  but a two-step login gets 9800/9010. wimg stays on 999 there (python-fints too).
+- HNSHK/HNVSK identification role is 1 (message sender, python-fints
+  `IdentifiedRole.MS`); it was 2 until 2026-12-09. HNSHK keeps `PIN:1` like
+  python-fints 5.0.1 (HVB wants `PIN:2` for two-step, unmerged python-fints PR #214).
+- Numbers in replies (segment versions, `@len@`) are untrusted: saturate, and never
+  move a position past the end (found by fuzzing, `libwimg/src/fuzz.zig`).
+
 - `HNHBK` size must match final message length exactly.
 - `dialog_id`/`system_id` must be preserved across recursive `HNVSD` parsing.
 - Segment numbering must be contiguous.

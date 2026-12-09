@@ -2033,6 +2033,13 @@ fn isNoChallenge(challenge: []const u8) bool {
 /// Prefers the 3920 parameters; falls back to scanning the 3920 text.
 fn selectTanSecFuncFromSync(sync_resp: *const fints_mod.ParsedResponse, session: *fints_mod.FintsSession) void {
     defer fints_mod.applySelectedTanMethod(session);
+    // ING lists two-step methods in 3920 but only accepts one-step (999, read
+    // only); a two-step login gets 9800/9010. python-fints special-cases it too.
+    if (std.mem.eql(u8, &session.blz, fints_mod.ing_blz)) {
+        @memcpy(session.tan_sec_func[0..3], "999");
+        session.tan_sec_func_len = 3;
+        return;
+    }
     if (fints_mod.selectTanMethodFromCodes(sync_resp, session)) |sf| {
         @memcpy(session.tan_sec_func[0..3], &sf);
         session.tan_sec_func_len = 3;

@@ -415,7 +415,7 @@ struct FinTSView: View {
                 }
             }
             if displayBanks.isEmpty && !loadingBanks {
-                WimgRow(title: L("Keine Bank gefunden"))
+                WimgRow(title: L("Keine Bank gefunden"), desc: L("Nicht dabei? Manche Banken bieten kein FinTS an, z. B. N26, Revolut, Trade Republic, C24, bunq und Santander. Dort kannst du eine Datei importieren."))
             }
         }
         QuietLine(text: L("FinTS 3.0, direkt mit deiner Bank. Kein Dienst dazwischen; Anmeldedaten verlassen dein Gerät nicht."),
@@ -860,6 +860,15 @@ struct FinTSView: View {
                 title: ErrorKind.auth.defaultTitle,
                 detail: "Kennung oder PIN passt nicht. Bitte sorgfältig eingeben — mehrere Fehlversuche können dein Online-Banking sperren.",
                 retryLabel: "Daten prüfen"
+            )
+        }
+        // 9078: the bank doesn't (yet) accept wimg's product registration.
+        if lower.contains("9078") {
+            return ClassifiedError(
+                kind: .bank,
+                title: "Noch nicht freigeschaltet",
+                detail: "Deine Bank hat wimg noch nicht freigeschaltet. Banken nehmen neue Banking-Apps erst nach und nach auf. Versuch es in ein paar Tagen noch einmal.",
+                retryLabel: nil
             )
         }
         if lower.contains("9050") || lower.contains("9400") || lower.contains("9900") || lower.contains("3905")
@@ -1460,16 +1469,22 @@ struct FinTSView: View {
     }
 
     /// Pick a sane "Von" date based on what's already imported:
-    ///   - first import (no rows for this bank) → 12 months back (matches
-    ///     what most German banks still return; user can extend manually)
+    ///   - first import (no rows for this bank) → 12 months at Comdirect, 3 months
+    ///     elsewhere: beyond 90 days other banks want a second approval whose
+    ///     reply wimg doesn't read yet (bank review 2026-12-09); user can extend
     ///   - incremental fetch → latest known date minus 7 days for overlap
     ///     (catches late-posting transactions without flooding the request)
+    /// Comdirect (BLZ 200411xx) is the only bank tested with more than 90 days.
+    private func firstFetchMonths(_ blz: String?) -> Int {
+        (blz ?? "").hasPrefix("200411") ? 12 : 3
+    }
+
     private func applySmartDateDefaults() {
         let cal = Calendar.current
         if let latest = latestImportDate {
             dateFrom = cal.date(byAdding: .day, value: -7, to: latest) ?? latest
         } else {
-            dateFrom = cal.date(byAdding: .month, value: -12, to: Date()) ?? Date()
+            dateFrom = cal.date(byAdding: .month, value: -firstFetchMonths(selectedBank?.blz), to: Date()) ?? Date()
         }
         dateTo = Date()
     }
