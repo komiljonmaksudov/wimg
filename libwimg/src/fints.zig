@@ -535,7 +535,7 @@ fn writeAnonAuthEnvelope(session: *const FintsSession, buf: []u8, inner: []const
     var hnvsk_buf: [256]u8 = undefined;
     var vsk_pos: usize = 0;
 
-    const vsk_h1 = "HNVSK:998:3+PIN:1+998+1+2::0+1:";
+    const vsk_h1 = "HNVSK:998:3+PIN:1+998+1+1::0+1:";
     @memcpy(hnvsk_buf[vsk_pos .. vsk_pos + vsk_h1.len], vsk_h1);
     vsk_pos += vsk_h1.len;
 
@@ -1116,7 +1116,7 @@ pub fn parseResponse(session: *FintsSession, data: []const u8, out: *ParsedRespo
                     if (colon_count == 2) {
                         c += 1;
                         while (c < segment.len and segment[c] >= '0' and segment[c] <= '9') : (c += 1) {
-                            ver = ver * 10 + @as(u8, segment[c] - '0');
+                            ver = ver *| 10 +| @as(u8, segment[c] - '0'); // saturate: banks' digits are untrusted
                         }
                         break;
                     }
@@ -1173,7 +1173,7 @@ pub fn parseResponse(session: *FintsSession, data: []const u8, out: *ParsedRespo
                     if (colon_count == 2) {
                         c += 1;
                         while (c < segment.len and segment[c] >= '0' and segment[c] <= '9') : (c += 1) {
-                            ver = ver * 10 + @as(u8, segment[c] - '0');
+                            ver = ver *| 10 +| @as(u8, segment[c] - '0'); // saturate: banks' digits are untrusted
                         }
                         break;
                     }
@@ -1397,7 +1397,7 @@ fn writeSignatureHeader(buf: []u8, offset: usize, num: u16, session: *const Fint
     const remaining = buf.len - pos;
     if (remaining < 256) return null;
 
-    // HNSHK:num:4+PIN:1+sec_func+sec_ref+1+1+2::sys_id+1+1:DATE:TIME+1:999:1+6:10:16+280:BLZ:user:S:0:0'
+    // HNSHK:num:4+PIN:1+sec_func+sec_ref+1+1+1::sys_id+1+1:DATE:TIME+1:999:1+6:10:16+280:BLZ:user:S:0:0'
     const header = "HNSHK:";
     @memcpy(buf[pos .. pos + header.len], header);
     pos += header.len;
@@ -1420,8 +1420,9 @@ fn writeSignatureHeader(buf: []u8, offset: usize, num: u16, session: *const Fint
     pos += sec_ref.len;
 
     // +SHM+ISS+ident(MS::system_id)+ref_num+datetime+hash+sig+key_name
-    // security_identification_details = IdentifiedRole.MS (2) + system_id
-    const part2a = "+1+1+2::";
+    // security_identification_details = role 1 (message sender, python-fints
+    // IdentifiedRole.MS) + system_id. Was 2 (receiver) until 2026-12; Comdirect took both.
+    const part2a = "+1+1+1::";
     @memcpy(buf[pos .. pos + part2a.len], part2a);
     pos += part2a.len;
 
@@ -1528,8 +1529,8 @@ fn writeAuthEnvelope(session: *const FintsSession, sec_func: []const u8, buf: []
     vsk_pos += vsk_h1.len;
     @memcpy(hnvsk_buf[vsk_pos .. vsk_pos + pin_ver.len], pin_ver);
     vsk_pos += pin_ver.len;
-    // security_identification_details = IdentifiedRole.MS (2) + system_id
-    const vsk_h2 = "+998+1+2::";
+    // security_identification_details = role 1 (message sender) + system_id
+    const vsk_h2 = "+998+1+1::";
     @memcpy(hnvsk_buf[vsk_pos .. vsk_pos + vsk_h2.len], vsk_h2);
     vsk_pos += vsk_h2.len;
 
@@ -1619,7 +1620,7 @@ const SegmentIterator = struct {
             // Skip @len@ binary data blocks
             if (self.data[self.pos] == '@' and !isEscaped(self.data, self.pos)) {
                 if (self.parseBinaryLen()) |bin_len| {
-                    self.pos += bin_len; // skip binary content
+                    self.pos += @min(bin_len, self.data.len - self.pos); // skip binary content, never past the end
                     continue;
                 }
             }
@@ -1643,7 +1644,7 @@ const SegmentIterator = struct {
         var len: usize = 0;
         var has_digits = false;
         while (p < self.data.len and self.data[p] >= '0' and self.data[p] <= '9') : (p += 1) {
-            len = len * 10 + (self.data[p] - '0');
+            len = len *| 10 +| (self.data[p] - '0'); // saturate: untrusted
             has_digits = true;
         }
         if (!has_digits or p >= self.data.len or self.data[p] != '@') return null;
@@ -1708,6 +1709,9 @@ fn segmentVersion(segment: []const u8) u8 {
     _ = it.next();
     return std.fmt.parseInt(u8, it.next() orelse return 0, 10) catch 0;
 }
+
+/// ING (ING-DiBa) only accepts one-step PIN/TAN; see root.zig selectTanSecFuncFromSync.
+pub const ing_blz = "50010517";
 
 pub fn findTanMethod(session: *const FintsSession, sec_func: []const u8) ?*const TanMethod {
     for (session.tan_methods[0..session.tan_method_count]) |*m| {
@@ -1989,7 +1993,7 @@ fn extractTanChallenge(segment: []const u8, out: *ParsedResponse) void {
             if (colon_count == 2) {
                 c += 1;
                 while (c < segment.len and segment[c] >= '0' and segment[c] <= '9') : (c += 1) {
-                    hitan_ver = hitan_ver * 10 + @as(u8, segment[c] - '0');
+                    hitan_ver = hitan_ver *| 10 +| @as(u8, segment[c] - '0'); // saturate: untrusted
                 }
                 break;
             }
@@ -2101,7 +2105,7 @@ fn forEachBinary(segment: []const u8, ctx: anytype, comptime onBinary: fn (@Type
             var has_digits = false;
             while (p < segment.len and segment[p] >= '0' and segment[p] <= '9') : (p += 1) {
                 has_digits = true;
-                bin_len = bin_len * 10 + (segment[p] - '0');
+                bin_len = bin_len *| 10 +| (segment[p] - '0'); // saturate: untrusted
             }
             if (has_digits and p < segment.len and segment[p] == '@') {
                 const data_start = p + 1;
@@ -2456,12 +2460,12 @@ fn extractEnvelopeContent(segment: []const u8) ?[]const u8 {
         var len: usize = 0;
         var has_digits = false;
         while (p < segment.len and segment[p] >= '0' and segment[p] <= '9') : (p += 1) {
-            len = len * 10 + (segment[p] - '0');
+            len = len *| 10 +| (segment[p] - '0'); // saturate: untrusted
             has_digits = true;
         }
         if (!has_digits or p >= segment.len or segment[p] != '@') return null;
         const data_start = p + 1; // after closing @
-        if (data_start + len <= segment.len) {
+        if (data_start <= segment.len and len <= segment.len - data_start) {
             return segment[data_start .. data_start + len];
         }
         // Fallback: return everything after @len@
@@ -2756,9 +2760,9 @@ test "buildAuthInit uses MS role code in HNSHK and HNVSK" {
     const len = buildAuthInit(&s, &buf) orelse return error.TestUnexpectedResult;
     const msg = buf[0..len];
 
-    try std.testing.expect(std.mem.indexOf(u8, msg, "HNVSK:998:3+PIN:2+998+1+2::DEc3N2PD/ZwBAACkKjPRyAWCCgQA") != null);
+    try std.testing.expect(std.mem.indexOf(u8, msg, "HNVSK:998:3+PIN:2+998+1+1::DEc3N2PD/ZwBAACkKjPRyAWCCgQA") != null);
     try std.testing.expect(std.mem.indexOf(u8, msg, "HNSHK:2:4+PIN:1+902+") != null);
-    try std.testing.expect(std.mem.indexOf(u8, msg, "+1+1+2::DEc3N2PD/ZwBAACkKjPRyAWCCgQA+1+1:") != null);
+    try std.testing.expect(std.mem.indexOf(u8, msg, "+1+1+1::DEc3N2PD/ZwBAACkKjPRyAWCCgQA+1+1:") != null);
 }
 
 test "parseResponse extracts TAN challenge" {
@@ -3259,4 +3263,20 @@ test "the signature footer escapes PIN and TAN" {
 test "HIUPD: the account holder's name is kept" {
     const s = testSessionWithHiupd();
     try std.testing.expectEqualStrings("Max Mustermann", s.owner_name[0..s.owner_name_len]);
+}
+
+test "parseResponse survives oversized numbers from the bank (found by fuzzing)" {
+    const S = struct {
+        var s: FintsSession = undefined;
+        var r: ParsedResponse = undefined;
+    };
+    S.s = FintsSession.init("12345678", "https://x.de/f", "u", "p");
+    S.r = ParsedResponse.init();
+    // A HITAN segment version of 791 overflowed u8 in extractTanChallenge.
+    parseResponse(&S.s, "HIRMS:4:2:3+3956::Starke Kundenauthentifizierung noch ausstehend.'HITAN:5:791\xbf\xca\xf9 \x16", &S.r);
+    // A @len@ far larger than the reply (and than usize) must not run past the end.
+    S.r = ParsedResponse.init();
+    parseResponse(&S.s, "HNVSD:999:1+@99999999999999999999999@x'HIRMG:2:2+0010:ok'", &S.r);
+    S.r = ParsedResponse.init();
+    parseResponse(&S.s, "HITANS:4:9999+1+1+1+J:N:0'HIKAZS:5:300+1'", &S.r);
 }
