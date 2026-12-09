@@ -1216,6 +1216,7 @@ private val translations: Map<String, String> = mapOf(
     "Neu starten" to "Start over",
     "Zu finden: %s" to "Find it at: %s",
     "Geh zurück, bis du die markierte Stelle wieder siehst." to "Go back until you see the marked spot again.",
+    "Neu: Zeig's mir" to "New: Show me",
     "Keine Bank gefunden" to "No bank found",
     "Sicher verknüpft" to "Securely linked",
     "FinTS 3.0 — verschlüsselt direkt mit deiner Bank. Login-Daten verlassen dein Gerät nicht." to "FinTS 3.0 — encrypted directly with your bank. Login credentials never leave your device.",

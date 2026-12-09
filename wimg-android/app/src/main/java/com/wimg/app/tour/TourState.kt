@@ -79,3 +79,32 @@ fun Modifier.tourTarget(id: String): Modifier =
         DisposableEffect(id) { onDispose { TourState.bounds.remove(id) } }
         onGloballyPositioned { TourState.bounds[id] = it.boundsInRoot() }
     }
+
+private const val OFFERED_KEY = "wimg_tours_offered"
+
+/**
+ * Once per tour, on Übersicht: "Neu: Zeig's mir" in the bar, with "Zeig's mir"
+ * and "Später". Either answer ends the offer for good; the tour stays in
+ * Einstellungen › Zeig's mir. Not in practice, not over another bar row.
+ * Returns true when it showed one.
+ */
+suspend fun offerTour(context: android.content.Context): Boolean {
+    if (Practice.active || com.wimg.app.ui.components.Dock.row != null) return false
+    val prefs = context.getSharedPreferences("wimg", 0)
+    val offered = prefs.getStringSet(OFFERED_KEY, emptySet()).orEmpty()
+    // libwimg off the main thread: a running fetch may hold its lock.
+    val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tourList() }
+    if (com.wimg.app.ui.components.Dock.row != null) return false
+    val t = list.firstOrNull { it.id !in offered } ?: return false
+    fun done() = prefs.edit().putStringSet(OFFERED_KEY, offered + t.id).apply()
+    com.wimg.app.ui.components.Dock.show(
+        com.wimg.app.ui.components.DockRow(
+            com.wimg.app.ui.components.DockKind.Prompt,
+            com.wimg.app.i18n.__t("Neu: Zeig's mir"),
+            com.wimg.app.i18n.__t(t.title),
+            action = "Zeig's mir", onAction = { done(); PracticeActivity.start(context, t.id) },
+            action2 = "Später", onAction2 = { done() },
+        ),
+    )
+    return true
+}

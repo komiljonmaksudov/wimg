@@ -182,6 +182,8 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
     LaunchedEffect(selectedAccount, periods) {
         val p = periods ?: return@LaunchedEffect
         if (offerSalaryPrompts(context, p, selectedAccount, onChooseIncome = { choosingIncome = true }) { from -> ReviewTarget.period = from; navController?.navigate("review") { popUpTo("dashboard") } }) return@LaunchedEffect
+        // A new "Zeig's mir" tour, once (tour/TourState.kt).
+        if (com.wimg.app.tour.offerTour(context)) return@LaunchedEffect
         if (!p.isCalendar) return@LaunchedEffect
         offerMonthEnd(context, selectedAccount) { y, m ->
             ReviewTarget.ym = y to m

@@ -1210,6 +1210,7 @@ internal let translations: [String: String] = [
     "Neu starten": "Start over",
     "Zu finden: %s": "Find it at: %s",
     "Geh zurück, bis du die markierte Stelle wieder siehst.": "Go back until you see the marked spot again.",
+    "Neu: Zeig's mir": "New: Show me",
     "Keine Bank gefunden": "No bank found",
     "Sicher verknüpft": "Securely linked",
     "FinTS 3.0 — verschlüsselt direkt mit deiner Bank. Login-Daten verlassen dein Gerät nicht.": "FinTS 3.0 — encrypted directly with your bank. Login credentials never leave your device.",
