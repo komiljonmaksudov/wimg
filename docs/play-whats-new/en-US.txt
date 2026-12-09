@@ -1,6 +1,7 @@
-# 1.0.5
-• More transactions get a category on their own: cafés, bakeries, shops, travel, cash
-• Uncategorised lists transactions by merchant: one category covers all of a merchant's transactions
-• PayPal and Klarna payments show the shop
-• More banks show who paid or was paid
-• After "None right now", the overview says why it counts calendar months
+# 1.0.6
+• ING: signing in should work now
+• The first fetch gets 3 months at most banks; you can choose more
+• If your bank answers unexpectedly, "Send report" emails the error codes, without account data
+• New in About wimg: "Write to us"
+• A PIN or login with " or \ reaches the bank correctly
+• Clearer notes when a bank has no FinTS or hasn't approved wimg yet
