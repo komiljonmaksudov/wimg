@@ -40,6 +40,8 @@
 
 - **Phase 8.1** — Home Screen Widgets (Done): iOS WidgetKit + Android Glance. Small widget (2×2): available income + savings rate. Medium widget (4×2): available income + savings rate + next recurring payment. Data sharing via App Groups (iOS) / SharedPreferences (Android) — app writes summary on every `reload()`, widget reads it. `WidgetCenter.shared.reloadAllTimelines()` (iOS) / `GlanceAppWidgetManager.updateAll()` (Android) after sync. No new C ABI — reads existing summary data. No Zig changes. ~1 day per platform.
 
+- **Phase 8.2** — "Show me" tours (Planned 2026-12-09): guided tours on made-up data in a separate practice database (Android `:practice` process, iOS store switch), guard and seed in libwimg, first tour Unkategorisiert by merchant. Plan: `docs/show-me-tours.md`.
+
 ## Later Changes (Nov 2026)
 
 - **Web app removed** (`wimg-web/` deleted): phases 1 (web shell), 5.7, 5.7b, 5.11 and the web half of 7.2 no longer exist in code. `i18n/en.ts` kept; `wimg.komiljonmaksudov.com` is a static landing page (`wimg-site/`).
