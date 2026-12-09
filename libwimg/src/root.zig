@@ -1899,22 +1899,23 @@ comptime {
 }
 
 /// The bank error report as {"to","subject","body"} for a mailto the user sends
-/// themselves. Input: three lines, "app\nstep\nerror" (the error may span the
-/// rest). Uses the current session (bank, offered methods); scrubbed in
+/// themselves. Input: "app\nstep\nblz\nerror" (blz of the bank that failed, may
+/// be empty; the error may span the rest). Uses the current session (bank, offered methods); scrubbed in
 /// fints_report.zig: no PIN, login name, IBAN or account number.
 fn wimg_fints_report(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     const input = data[0..len];
     var it = std.mem.splitScalar(u8, input, '\n');
     const app = it.next() orelse "";
     const step = it.next() orelse "";
+    const blz = it.next() orelse "";
     const err = it.rest();
     const S = struct {
         var body_buf: [8192]u8 = undefined;
         var json_buf: [65536]u8 = undefined; // escapes can grow a byte to 6
     };
     var bw = std.Io.Writer.fixed(&S.body_buf);
-    fints_report_mod.body(&bw, &fints_session, app, step, err[0..@min(err.len, 2000)]) catch {};
-    const name = if (banks_mod.findByBlz(fints_session.blz[0..])) |b| b.nameSlice() else "Bank";
+    fints_report_mod.body(&bw, &fints_session, app, step, blz, err[0..@min(err.len, 2000)]) catch {};
+    const name = if (banks_mod.findByBlz(if (blz.len == 8) blz else fints_session.blz[0..])) |b| b.nameSlice() else "Bank";
     var w = std.Io.Writer.fixed(&S.json_buf);
     w.writeAll("{\"to\":\"" ++ fints_report_mod.address ++ "\",\"subject\":\"wimg-Bericht: ") catch return null;
     writeJsonEscaped(&w, name) catch return null;
@@ -3402,8 +3403,12 @@ fn formatImportResultEx(buf: *[512]u8, result: *const ImportResult, format: pars
 
 // --- Simple JSON field extractors (no allocator needed) ---
 
+/// A string value from the apps' JSON, unescaped (\" \\ \/ \n \uXXXX). Without a
+/// backslash the slice points into `json`; with one, into a small ring of
+/// buffers (one call reads up to five values: blz, user, pin, product, system id).
+/// Until 2026-12 escapes were left in, so a PIN or login with " or \ went to
+/// the bank wrong (iOS also writes / as \/).
 fn jsonExtractString(json: []const u8, key: []const u8) ?[]const u8 {
-    // Find key position
     const key_pos = std.mem.indexOf(u8, json, key) orelse return null;
     var i = key_pos + key.len;
 
@@ -3414,12 +3419,37 @@ fn jsonExtractString(json: []const u8, key: []const u8) ?[]const u8 {
     if (i >= json.len or json[i] != '"') return null;
     i += 1;
 
-    // Find closing quote (no escape handling needed for simple IDs/names)
+    // Closing quote: the first one not escaped.
     const start = i;
-    while (i < json.len and json[i] != '"') : (i += 1) {}
+    var escaped = false;
+    while (i < json.len) : (i += 1) {
+        if (json[i] == '\\') {
+            escaped = true;
+            i += 1; // skip the escaped character
+            continue;
+        }
+        if (json[i] == '"') break;
+    }
     if (i >= json.len) return null;
+    const raw = json[start..i];
+    if (!escaped) return raw;
 
-    return json[start..i];
+    const Ring = struct {
+        var bufs: [8][1024]u8 = undefined;
+        var next: usize = 0;
+    };
+    const buf = &Ring.bufs[Ring.next];
+    Ring.next = (Ring.next + 1) % Ring.bufs.len;
+    const n = db_mod.jsonUnescapeString(buf, raw) orelse return raw;
+    return buf[0..n];
+}
+
+test "jsonExtractString unescapes quotes, backslashes and slashes" {
+    const json = "{\"user\":\"max\\/1\",\"pin\":\"a\\\"b\\\\c\",\"blz\":\"20041177\"}";
+    try std.testing.expectEqualStrings("max/1", jsonExtractString(json, "\"user\"").?);
+    try std.testing.expectEqualStrings("a\"b\\c", jsonExtractString(json, "\"pin\"").?);
+    try std.testing.expectEqualStrings("20041177", jsonExtractString(json, "\"blz\"").?);
+    try std.testing.expectEqualStrings("Bäcker", jsonExtractString("{\"name\":\"B\\u00e4cker\"}", "\"name\"").?);
 }
 
 fn jsonExtractNumber(json: []const u8, key: []const u8) ?i64 {

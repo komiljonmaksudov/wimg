@@ -4839,7 +4839,7 @@ pub fn jsonEscapeString(buf: []u8, src: []const u8) ?usize {
 
 /// Unescape a JSON string value, converting escape sequences to actual characters.
 /// Returns the length of the unescaped string written to dst, or null if dst is too small.
-fn jsonUnescapeString(dst: []u8, src: []const u8) ?usize {
+pub fn jsonUnescapeString(dst: []u8, src: []const u8) ?usize {
     var pos: usize = 0;
     var i: usize = 0;
     while (i < src.len) {
