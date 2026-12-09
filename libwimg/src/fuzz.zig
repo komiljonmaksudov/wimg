@@ -1,5 +1,5 @@
 //! Fuzz tests for the parsers that read bytes from banks and files
-//! (MT940, CAMT, CSV). Bank data is untrusted input: whatever arrives, the
+//! (MT940, CAMT, CSV) and the bank's FinTS replies. Bank data is untrusted input: whatever arrives, the
 //! parser must not crash and must only produce transactions the apps can show.
 //!
 //!   zig build test                  runs each seed once (CI)
@@ -17,7 +17,28 @@ const types = @import("types.zig");
 const mt940 = @import("mt940.zig");
 const camt = @import("camt.zig");
 const parser = @import("parser.zig");
+const fints = @import("fints.zig");
 const Transaction = types.Transaction;
+
+/// Seeds taken from the parsers' own tests (scripts/fuzz-seeds.ts), so the
+/// fuzzer starts from inputs that already reach deep into each parser.
+fn testSeeds(comptime data: []const u8) []const []const u8 {
+    comptime {
+        @setEvalBranchQuota(1_000_000);
+        var count: usize = 0;
+        var i: usize = 0;
+        while (i + 4 <= data.len) : (count += 1) i += 4 + std.mem.readInt(u32, data[i..][0..4], .little);
+        var arr: [count][]const u8 = undefined;
+        i = 0;
+        for (&arr) |*e| {
+            const n = std.mem.readInt(u32, data[i..][0..4], .little);
+            e.* = data[i .. i + 4 + n];
+            i += 4 + n;
+        }
+        const out = arr;
+        return &out;
+    }
+}
 
 /// A seed for the Smith: its byte reader wants a little-endian u32 length first.
 fn seed(comptime s: []const u8) []const u8 {
@@ -63,6 +84,8 @@ const mt940_seeds = [_][]const u8{
     seed(":20:X\r\n:25:1/2\r\n:60F:C260301EUR0,00\r\n:61:260229D1,00NMSC\r\n:86:?20\x00B\xe4ckerei M\xfcller\r\n:62F:C260301EUR0,00\r\n-"),
 };
 
+const mt940_corpus: []const []const u8 = &mt940_seeds ++ testSeeds(@embedFile("fuzz_seeds/mt940.seeds"));
+
 fn fuzzMt940(_: void, smith: *std.testing.Smith) anyerror!void {
     var buf: [4096]u8 = undefined;
     const len = smith.slice(&buf);
@@ -72,7 +95,7 @@ fn fuzzMt940(_: void, smith: *std.testing.Smith) anyerror!void {
 }
 
 test "fuzz MT940" {
-    try std.testing.fuzz({}, fuzzMt940, .{ .corpus = &mt940_seeds });
+    try std.testing.fuzz({}, fuzzMt940, .{ .corpus = mt940_corpus });
 }
 
 const camt_seeds = [_][]const u8{
@@ -85,6 +108,8 @@ const camt_seeds = [_][]const u8{
     seed("<Ntry><Amt Ccy=\"EUR\">1,5</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2026-13-40</Dt></BookgDt><AddtlNtryInf>&amp;&lt;\x00\xff</AddtlNtryInf></Ntry>"),
 };
 
+const camt_corpus: []const []const u8 = &camt_seeds ++ testSeeds(@embedFile("fuzz_seeds/camt.seeds"));
+
 fn fuzzCamt(_: void, smith: *std.testing.Smith) anyerror!void {
     var buf: [4096]u8 = undefined;
     const len = smith.slice(&buf);
@@ -96,7 +121,7 @@ fn fuzzCamt(_: void, smith: *std.testing.Smith) anyerror!void {
 }
 
 test "fuzz CAMT" {
-    try std.testing.fuzz({}, fuzzCamt, .{ .corpus = &camt_seeds });
+    try std.testing.fuzz({}, fuzzCamt, .{ .corpus = camt_corpus });
 }
 
 const csv_seeds = [_][]const u8{
@@ -107,6 +132,8 @@ const csv_seeds = [_][]const u8{
     seed("\"Buchungstag\";\"Wertstellung (Valuta)\";\"Vorgang\";\"Buchungstext\";\"Umsatz in EUR\";\n" ++
         "\"01.03.2026\";\"01.03.2026\";\"Lastschrift\";\"Auftraggeber: \xc3\x8a.\x0c=\x05IREWE Buchungstext: REWE SAGT DANKE\";\"-12,50\";\n"),
 };
+
+const csv_corpus: []const []const u8 = &csv_seeds ++ testSeeds(@embedFile("fuzz_seeds/csv.seeds"));
 
 fn fuzzCsv(_: void, smith: *std.testing.Smith) anyerror!void {
     var buf: [4096]u8 = undefined;
@@ -119,5 +146,38 @@ fn fuzzCsv(_: void, smith: *std.testing.Smith) anyerror!void {
 }
 
 test "fuzz CSV" {
-    try std.testing.fuzz({}, fuzzCsv, .{ .corpus = &csv_seeds });
+    try std.testing.fuzz({}, fuzzCsv, .{ .corpus = csv_corpus });
+}
+
+const fints_corpus = testSeeds(@embedFile("fuzz_seeds/fints.seeds"));
+
+fn fuzzFints(_: void, smith: *std.testing.Smith) anyerror!void {
+    var buf: [4096]u8 = undefined;
+    const len = smith.slice(&buf);
+    const S = struct {
+        // Too big for the stack of a fuzz run: one of each, reused.
+        var session: fints.FintsSession = undefined;
+        var resp: fints.ParsedResponse = undefined;
+    };
+    S.session = fints.FintsSession.init("12345678", "https://fuzz.example/fints", "user", "pin");
+    S.resp = fints.ParsedResponse.init();
+    fints.parseResponse(&S.session, buf[0..len], &S.resp);
+    const r = &S.resp;
+    try std.testing.expect(r.code_count <= r.codes.len);
+    try std.testing.expect(r.dialog_id_len <= r.dialog_id.len);
+    try std.testing.expect(r.system_id_len <= r.system_id.len);
+    try std.testing.expect(r.mt940_len <= r.mt940_data.len);
+    try std.testing.expect(r.pending_mt940_len <= r.pending_mt940_data.len);
+    try std.testing.expect(r.pending_camt_len <= r.pending_camt_data.len);
+    try std.testing.expect(r.challenge_len <= r.challenge.len);
+    try std.testing.expect(r.challenge_hhduc_len <= r.challenge_hhduc.len);
+    try std.testing.expect(r.challenge_ref_len <= r.challenge_ref.len);
+    try std.testing.expect(r.tan_media_count <= r.tan_media.len);
+    // What the reply carried goes on to the statement parser, as in a real fetch.
+    var txns: [16]Transaction = undefined;
+    try checkTxns(&txns, mt940.parseMt940(r.mt940_data[0..r.mt940_len], "Fuzzbank", &txns).count);
+}
+
+test "fuzz FinTS reply" {
+    try std.testing.fuzz({}, fuzzFints, .{ .corpus = fints_corpus });
 }
