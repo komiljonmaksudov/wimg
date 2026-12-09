@@ -33,6 +33,16 @@
             </intent-filter>
         </activity>
 
+        <!-- "Zeig's mir" tours: the real screens on made-up data, in their own
+             process with their own folders (tour/Practice.kt). -->
+        <activity
+            android:name=".tour.PracticeActivity"
+            android:process=":practice"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:theme="@style/Theme.Wimg" />
+
         <receiver
             android:name=".widget.MonthWidgetReceiver"
             android:label="@string/widget_month_label"

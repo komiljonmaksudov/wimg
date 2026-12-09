@@ -80,6 +80,14 @@ object WimgJni {
     /** "app\nstep\nerror" → {"to","subject","body"}: the scrubbed bank error report. */
     external fun nativeFintsReport(text: String): String?
 
+    // Practice and tours ("Zeig's mir", docs/show-me-tours.md)
+    external fun nativePracticeBegin(dir: String): Int
+    external fun nativePracticeEnd()
+    external fun nativeSeedDemo(todayYmd: Int): Int
+    external fun nativeTourList(): String?
+    external fun nativeTourGet(id: String): String?
+    external fun nativeTourStep(id: String, step: Int, event: String): Int
+
     // Rules + manual entries
     external fun nativeGetRules(): String?
     external fun nativeDeleteRule(id: Long, reset: Int): Int

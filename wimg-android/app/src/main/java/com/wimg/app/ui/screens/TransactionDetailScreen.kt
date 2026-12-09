@@ -1,5 +1,6 @@
 package com.wimg.app.ui.screens
 
+import com.wimg.app.tour.tourTarget
 import com.wimg.app.ui.components.QuietLine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -268,7 +269,7 @@ private fun setExcluded(tx: Transaction, excluded: Boolean) {
 fun CategoryPanel(current: Int, onApply: (Int) -> Unit) {
     val c = Wimg.colors
     var selected by remember { mutableIntStateOf(current) }
-    BarPanel {
+    BarPanel(Modifier.tourTarget("category.panel")) {
         Text(L("Kategorie"), style = WimgType.sheetTitle.copy(fontSize = WimgType.sheetTitle.fontSize * 0.86f), color = c.text, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
         PICKER_ORDER.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

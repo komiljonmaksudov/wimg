@@ -310,6 +310,24 @@ fun SettingsScreen(navController: NavController? = null) {
             WimgRow(L("Alle Daten löschen"), desc = L("Fragt vorher nach Bestätigung"), chevron = true, onClick = { deleteOpen = true })
         }
 
+        // "Zeig's mir": each tour runs the real screens on made-up data (tour/PracticeActivity).
+        val tours = remember { com.wimg.app.tour.tourList() }
+        if (tours.isNotEmpty()) {
+            GroupLabel(L("Zeig's mir"))
+            WimgGroup {
+                tours.forEachIndexed { i, t ->
+                    if (i > 0) RowDivider()
+                    WimgRow(
+                        L(t.title),
+                        desc = L(t.desc) + if (t.seconds > 0) " · " + L("ca. %d Sekunden", t.seconds) else "",
+                        chevron = true,
+                        onClick = { com.wimg.app.tour.PracticeActivity.start(context, t.id) },
+                    )
+                }
+            }
+            QuietLine(L("Mit Beispieldaten. Deine eigenen Daten bleiben unberührt."))
+        }
+
         GroupLabel(L("Über wimg"))
         WimgGroup {
             WimgRow(L("Version"), chevron = true, onClick = { navController?.navigate("about") }, trailing = { ValueText(appVersion(context)) })

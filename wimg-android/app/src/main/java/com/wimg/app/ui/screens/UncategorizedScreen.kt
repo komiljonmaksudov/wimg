@@ -1,5 +1,7 @@
 package com.wimg.app.ui.screens
 
+import com.wimg.app.tour.TourEvents
+import com.wimg.app.tour.tourTarget
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -52,6 +54,7 @@ fun UncategorizedScreen(navController: NavController?, account: String?) {
     val cacheKey = "uncat:" + (account ?: "") + ":" + (period?.key ?: "")
     var groups by remember { mutableStateOf(ScreenCache.get<List<UncatGroup>>(cacheKey)) }
     var open by remember { mutableStateOf<UncatGroup?>(null) }
+    LaunchedEffect(Unit) { TourEvents.emit("nav.uncategorized") }
     LaunchedEffect(Changes.version, account) {
         groups = withContext(Dispatchers.IO) { LibWimg.getUncategorized(account, period?.from, period?.to) }.also { ScreenCache.put(cacheKey, it) }
     }
@@ -66,10 +69,12 @@ fun UncategorizedScreen(navController: NavController?, account: String?) {
                     scope.launch {
                         val others = withContext(Dispatchers.IO) { LibWimg.setCategory(g.id, cat) }
                         Changes.bump()
+                        TourEvents.emit("uncat.sorted")
                         val label = __t(WimgCategory.fromId(cat).label)
                         Dock.undo(__t("%s sortiert").format(g.title), if (others > 0) "$label · " + __t("+%d weitere").format(others) else label) {
                             LibWimg.undo()
                             Changes.bump()
+                            TourEvents.emit("undo.done")
                         }
                     }
                 }
@@ -95,8 +100,9 @@ fun UncategorizedScreen(navController: NavController?, account: String?) {
                     g.title,
                     desc = if (g.count == 1) L("1 Umsatz") else L("%d Umsätze", g.count),
                     trailing = { ValueText(amountText(g.total, showPlus = false)) },
+                    modifier = if (i == 0) Modifier.tourTarget("uncat.row.0") else Modifier,
                     chevron = true,
-                    onClick = { open = g },
+                    onClick = { open = g; TourEvents.emit("uncat.picker.open") },
                 )
             }
         }

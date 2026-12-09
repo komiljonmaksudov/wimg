@@ -1,5 +1,6 @@
 package com.wimg.app.ui.screens
 
+import com.wimg.app.tour.tourTarget
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -349,7 +350,7 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
                     StackedBar(cats, total)
                 }
                 items(cats, key = { it.id }) { cat ->
-                    CategoryRow(cat, total, prevById[cat.id]) {
+                    CategoryRow(cat, total, prevById[cat.id], if (cat.id == 0) Modifier.tourTarget("home.uncategorized") else Modifier) {
                         // Unkategorisiert: sort by merchant, one category each.
                         if (cat.id == 0) {
                             UncatTarget.period = period?.let { txPeriodOf(it, periods.isSalary) } ?: monthPeriod(year, month)
@@ -530,12 +531,12 @@ private fun StackedBar(cats: List<CategoryBreakdown>, total: Double) {
 }
 
 @Composable
-private fun CategoryRow(cat: CategoryBreakdown, total: Double, previous: CategoryBreakdown?, onClick: () -> Unit) {
+private fun CategoryRow(cat: CategoryBreakdown, total: Double, previous: CategoryBreakdown?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = Wimg.colors
     val wc = WimgCategory.fromId(cat.id)
     val isOther = cat.id == WimgCategory.UNCATEGORIZED.id || cat.id == WimgCategory.OTHER.id
     val pct = (abs(cat.amount) / total * 100).roundToInt()
-    Column(Modifier.clickable(onClick = onClick)) {
+    Column(modifier.clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(if (isOther) Icons.Outlined.LocalOffer else wc.icon, c.category(cat.id), Modifier.size(34.dp))
             Spacer(Modifier.width(12.dp))

@@ -66,6 +66,12 @@ extern const uint8_t *wimg_fints_get_banks(void);
 extern const uint8_t *wimg_fints_get_tan_media(void);
 extern const uint8_t *wimg_fints_set_tan_medium(const uint8_t *data, uint32_t len);
 extern const uint8_t *wimg_fints_report(const uint8_t *data, uint32_t len);
+extern int32_t wimg_practice_begin(const uint8_t *dir, uint32_t dir_len);
+extern void wimg_practice_end(void);
+extern int32_t wimg_seed_demo(uint32_t today_ymd);
+extern const uint8_t *wimg_tour_list(void);
+extern const uint8_t *wimg_tour_get(const uint8_t *id, uint32_t id_len);
+extern int32_t wimg_tour_step(const uint8_t *id, uint32_t id_len, int32_t step, const uint8_t *event, uint32_t event_len);
 
 // Helper: read 4-byte LE length-prefixed data and create a Java string, then free
 static jstring ptr_to_jstring(JNIEnv *env, const uint8_t *ptr) {
@@ -537,4 +543,44 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeFintsSetTanMedium)(JNIEnv *env, jobject o
     const uint8_t *ptr = wimg_fints_set_tan_medium((const uint8_t *)data, len);
     (*env)->ReleaseStringUTFChars(env, json, data);
     return ptr_to_jstring(env, ptr);
+}
+
+/* Practice and tours ("Zeig's mir", docs/show-me-tours.md). */
+JNIEXPORT jint JNICALL JNI_FN(nativePracticeBegin)(JNIEnv *env, jobject obj, jstring dir) {
+    const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
+    jsize len = (*env)->GetStringUTFLength(env, dir);
+    int32_t rc = wimg_practice_begin((const uint8_t *)d, len);
+    (*env)->ReleaseStringUTFChars(env, dir, d);
+    return rc;
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativePracticeEnd)(JNIEnv *env, jobject obj) {
+    wimg_practice_end();
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSeedDemo)(JNIEnv *env, jobject obj, jint today) {
+    return wimg_seed_demo((uint32_t)today);
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(nativeTourList)(JNIEnv *env, jobject obj) {
+    return ptr_to_jstring(env, wimg_tour_list());
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(nativeTourGet)(JNIEnv *env, jobject obj, jstring id) {
+    const char *d = (*env)->GetStringUTFChars(env, id, NULL);
+    jsize len = (*env)->GetStringUTFLength(env, id);
+    const uint8_t *ptr = wimg_tour_get((const uint8_t *)d, len);
+    (*env)->ReleaseStringUTFChars(env, id, d);
+    return ptr_to_jstring(env, ptr);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeTourStep)(JNIEnv *env, jobject obj, jstring id, jint step, jstring event) {
+    const char *i = (*env)->GetStringUTFChars(env, id, NULL);
+    jsize il = (*env)->GetStringUTFLength(env, id);
+    const char *e = (*env)->GetStringUTFChars(env, event, NULL);
+    jsize el = (*env)->GetStringUTFLength(env, event);
+    int32_t r = wimg_tour_step((const uint8_t *)i, il, step, (const uint8_t *)e, el);
+    (*env)->ReleaseStringUTFChars(env, event, e);
+    (*env)->ReleaseStringUTFChars(env, id, i);
+    return r;
 }

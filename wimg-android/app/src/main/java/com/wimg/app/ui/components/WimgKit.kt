@@ -1,5 +1,6 @@
 package com.wimg.app.ui.components
 
+import com.wimg.app.tour.tourTarget
 import androidx.compose.ui.draw.blur
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.AnimatedVisibility
@@ -535,7 +536,8 @@ object Dock {
     fun dismiss(id: Long? = null) { if (id == null || row?.id == id) row = null }
 
     fun undo(title: String, sub: String? = null, onUndo: () -> Unit) =
-        show(DockRow(DockKind.Undo, title, sub, action = "Rückgängig", onAction = onUndo, timeoutMs = WimgMotion.UNDO_COUNTDOWN_MS))
+        // In a tour the undo waits for the step that asks for it.
+        show(DockRow(DockKind.Undo, title, sub, action = "Rückgängig", onAction = onUndo, timeoutMs = if (com.wimg.app.tour.Practice.active) 600_000 else WimgMotion.UNDO_COUNTDOWN_MS))
 
     fun info(title: String, sub: String? = null) =
         show(DockRow(DockKind.Info, title, sub, timeoutMs = 4_000))
@@ -600,6 +602,7 @@ private fun DockedRowContent(r: DockRow) {
                 // holds the filled buttons, a second filled style would compete.
                 Box(
                     Modifier
+                        .then(if (r.kind == DockKind.Undo) Modifier.tourTarget("dock.undo") else Modifier)
                         .height(40.dp)
                         .pressable { r.onAction.invoke(); Dock.dismiss(r.id) }
                         .clip(WimgShape.dockAction)
