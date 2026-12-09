@@ -94,9 +94,10 @@ CI never deploys. The landing page and sync server ship from a Mac with
   production release, then a production-access application (review ≤ ~7 days).
   Applied 2026-12-02, granted 2026-12-03.
 - Since 2026-12-09 CI also sends each release to production (a second edit
-  after alpha), but only with fresh notes. That needs "Release to production"
-  for the service account in Play Console; without it CI warns and production
-  is promoted by hand (alpha → production) as before.
+  after alpha), but only with fresh notes. The service account has "Release
+  to production" in Play Console since 2026-12-09 (not "Manage testing tracks").
+  If that right is gone, CI warns and production is promoted by hand
+  (alpha → production) as before.
 - The App Store works the same way: with fresh notes CI submits the version
   for review and it goes live on approval. **Writing docs/play-whats-new/*.txt
   for the new version is the release decision for both stores.**
