@@ -1,6 +1,6 @@
 # 1.0.6
 • ING: die Anmeldung sollte jetzt klappen
-android:• Neu in den Einstellungen: „Zeig's mir“ zeigt dir mit Beispieldaten, wie du einen Händler auf einmal sortierst
+• Neu in den Einstellungen: „Zeig's mir“ zeigt dir mit Beispieldaten, wie du einen Händler auf einmal sortierst
 • Der erste Abruf holt bei den meisten Banken 3 Monate, mehr kannst du wählen
 • Bei Bankfehlern schickt „Bericht senden“ die Fehlercodes per Mail, ohne Kontodaten
 • Neu in Über wimg: „Schreib uns“
