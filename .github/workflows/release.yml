@@ -280,6 +280,16 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT }}
         run: bun scripts/asc-encryption.ts "${{ needs.build-ios.outputs.build }}"
+      - name: Prepare and submit the App Store version
+        # Only real releases (tags), never a manual run from a branch.
+        if: github.ref_type == 'tag'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT }}
+        run: |
+          VERSION=$(grep -m1 'MARKETING_VERSION:' wimg-ios/project.yml | sed -E 's/.*"([^"]+)".*/\1/')
+          bun scripts/asc-appstore.ts "$VERSION" "${{ needs.build-ios.outputs.build }}"
 
   build-android:
     needs: [check, detect-changes]
@@ -371,7 +381,8 @@ jobs:
             echo "::warning::PLAY_SERVICE_ACCOUNT_JSON not set, upload the bundle by hand"
             exit 0
           fi
-          bun scripts/play-upload.ts wimg-android/app/build/outputs/bundle/release/app-release.aab alpha
+          # Production only for real releases (tags), never a manual run from a branch.
+          bun scripts/play-upload.ts wimg-android/app/build/outputs/bundle/release/app-release.aab alpha ${{ github.ref_type == 'tag' && '--production' || '' }}
 
       # Kept out of the GitHub Release on purpose: the .aab is only for Play.
       # Also kept as a run artifact, for a manual upload.

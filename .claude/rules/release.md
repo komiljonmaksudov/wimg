@@ -69,13 +69,17 @@ check              → zig fmt + zig build test -Doptimize=ReleaseFast (libwimg,
   ↓
 build-libwimg-ios  → XCFramework (macos-15)
 build-ios          → archive + TestFlight upload (macos-26; skipped without ASC_* secrets)
-ios-compliance     → waits for Apple's processing, answers "Missing Compliance" (ubuntu; never blocks the release)
+ios-compliance     → waits for Apple's processing, answers "Missing Compliance", then
+                     scripts/asc-appstore.ts: App Store version + build + "What's New"
+                     (same notes files) + automatic release, submitted for review
+                     (ubuntu; never blocks the release)
 build-android      → libwimg.so + GitHub APK (`github` build type: release code, permanent key
                      `WIMG_APK_*` secrets from `scripts/make-apk-key.sh`; fails without them)
                      + signed Play bundle if the upload keystore secrets exist
-                     + upload to the closed track "alpha" (scripts/play-upload.ts,
-                       secret PLAY_SERVICE_ACCOUNT_JSON). Notes: docs/play-whats-new/
-                       <lang>.txt, first line "# <version>"; stale → uploaded as draft
+                     + upload to the closed track "alpha", then the same bundle to
+                       production (scripts/play-upload.ts, secret PLAY_SERVICE_ACCOUNT_JSON).
+                       Notes: docs/play-whats-new/<lang>.txt, first line "# <version>";
+                       stale → alpha draft only, nothing goes to review or production
   ↓
 release            → GitHub Release: XCFramework, .so, APK
 ```
@@ -89,9 +93,13 @@ CI never deploys. The landing page and sync server ship from a Mac with
   test with ≥ 12 testers opted in for 14 consecutive days before the first
   production release, then a production-access application (review ≤ ~7 days).
   Applied 2026-12-02, granted 2026-12-03.
-- Production releases are promoted by hand in the Play Console (alpha →
-  production). CI keeps uploading to "alpha": its service account may only
-  touch testing tracks, on purpose.
+- Since 2026-12-09 CI also sends each release to production (a second edit
+  after alpha), but only with fresh notes. That needs "Release to production"
+  for the service account in Play Console; without it CI warns and production
+  is promoted by hand (alpha → production) as before.
+- The App Store works the same way: with fresh notes CI submits the version
+  for review and it goes live on approval. **Writing docs/play-whats-new/*.txt
+  for the new version is the release decision for both stores.**
 - Signed bundle: CI builds `app-release.aab` when the secrets
   `WIMG_KEYSTORE_BASE64`, `WIMG_KEYSTORE_PASSWORD`, `WIMG_KEY_ALIAS`,
   `WIMG_KEY_PASSWORD` exist (upload key; Play App Signing holds the app key).

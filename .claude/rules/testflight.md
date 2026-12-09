@@ -41,7 +41,11 @@ in France. TestFlight testers get a build only after that answer.
 Since 2026-12-04 CI answers it: the `ios-compliance` job waits for Apple to
 process the build and attaches the newest approved declaration with that answer
 (`scripts/asc-encryption.ts`, App Store Connect API). If it can't (no matching
-declaration, API change), it warns and the answer is given by hand as before. Listing and
+declaration, API change), it warns and the answer is given by hand as before.
+Since 2026-12-09 the same job also runs `scripts/asc-appstore.ts`: creates the
+App Store version, attaches the build, sets "What's New" from
+`docs/play-whats-new/` and submits for review (automatic release after
+approval), only when the notes are for this version. Listing and
 answers: `docs/app-store-listing.md`.
 
 ## Notes
