@@ -15,7 +15,6 @@ import androidx.fragment.app.FragmentActivity
 import com.wimg.app.bridge.LibWimg
 import com.wimg.app.bridge.WimgJni
 import com.wimg.app.ui.components.Changes
-import com.wimg.app.ui.components.NavRequest
 import com.wimg.app.ui.navigation.WimgNavigation
 import com.wimg.app.ui.theme.LocaleState
 import com.wimg.app.ui.theme.ThemeState
@@ -77,9 +76,10 @@ class PracticeActivity : FragmentActivity() {
             WimgJni.nativeInit(File(filesDir, "wimg.db").absolutePath)
             WimgJni.nativeSeedDemo(today())
         }
-        Changes.bump()
-        NavRequest.route = "dashboard"
         TourState.send("reset")
+        TourState.bounds.clear()
+        // A fresh screen with a fresh history: back from Übersicht then ends the tour.
+        recreate()
     }
 
     override fun onDestroy() {

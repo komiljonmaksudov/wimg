@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,17 @@ fun TourOverlay(onReset: () -> Unit, onFinish: () -> Unit) {
                 clipPath(path, clipOp = ClipOp.Difference) { drawRect(Color.Black.copy(alpha = 0.55f)) }
                 drawRoundRect(ring, topLeft = Offset(hole.left, hole.top), size = hole.size, cornerRadius = CornerRadius(radius), style = Stroke(2.dp.toPx()))
             }
+            // Only the marked spot answers: four blocks around the hole swallow every
+            // other tap, so a user can't wander off the tour (system back still works).
+            // A target that isn't on screen has no blocks, so the user can get back to it.
+            val l = hole.left.coerceAtLeast(0f)
+            val r = hole.right.coerceAtMost(screenW)
+            val tp = hole.top.coerceAtLeast(0f)
+            val b = hole.bottom.coerceAtMost(screenH)
+            Blocker(0f, 0f, screenW, tp)
+            Blocker(0f, b, screenW, screenH - b)
+            Blocker(0f, tp, l, b - tp)
+            Blocker(r, tp, screenW - r, b - tp)
         }
         var tipH by remember { mutableIntStateOf(0) }
         val top = with(density) { 56.dp.toPx() }
@@ -149,4 +162,21 @@ private fun EndCard(end: TourEndDef, onDone: () -> Unit) {
             ) { Text(L("Fertig"), style = WimgType.rowTitle, color = c.inkText) }
         }
     }
+}
+
+/** A rectangle (px) that takes every touch and does nothing with it. */
+@Composable
+private fun Blocker(x: Float, y: Float, w: Float, h: Float) {
+    if (w <= 0f || h <= 0f) return
+    val d = LocalDensity.current
+    Box(
+        Modifier
+            .offset { IntOffset(x.toInt(), y.toInt()) }
+            .size(with(d) { w.toDp() }, with(d) { h.toDp() })
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            },
+    )
 }
