@@ -1,7 +1,8 @@
 # 1.0.6
 • ING: die Anmeldung sollte jetzt klappen
+android:• Neu in den Einstellungen: „Zeig's mir“ zeigt dir mit Beispieldaten, wie du einen Händler auf einmal sortierst
 • Der erste Abruf holt bei den meisten Banken 3 Monate, mehr kannst du wählen
-• Antwortet deine Bank unerwartet, schickst du mit „Bericht senden“ die Fehlercodes per Mail, ohne Kontodaten
+• Bei Bankfehlern schickt „Bericht senden“ die Fehlercodes per Mail, ohne Kontodaten
 • Neu in Über wimg: „Schreib uns“
 • PIN oder Kennung mit " oder \ gehen richtig an die Bank
 • Klarere Hinweise, wenn eine Bank kein FinTS hat oder wimg noch nicht freigeschaltet ist

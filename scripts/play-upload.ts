@@ -10,6 +10,7 @@
 // wimg only (testing tracks, and production once allowed), never the listing.
 //
 // Release notes: docs/play-whats-new/<lang>.txt. The first line is "# <version>".
+// Lines starting "android:" are Play-only, "ios:" App-Store-only (asc-appstore.ts).
 // When it names the version being uploaded, the release goes to review
 // ("completed") on the track and then on production too. Otherwise it is
 // uploaded as a draft to the track only, so nobody gets an update with last
@@ -46,7 +47,12 @@ const releaseNotes = readdirSync(notesDir)
   .map((f) => {
     const [head, ...rest] = readFileSync(`${notesDir}/${f}`, "utf8").split("\n");
     if (head.trim() !== `# ${version}`) fresh = false;
-    const text = rest.join("\n").trim();
+    // A line starting "android:" is for Play only (prefix dropped), "ios:" for the App Store only.
+    const text = rest
+      .filter((l) => !l.startsWith("ios:"))
+      .map((l) => l.replace(/^android:\s*/, ""))
+      .join("\n")
+      .trim();
     if (text.length > 500) throw new Error(`${f}: ${text.length} characters, Play allows 500`);
     return { language: f.replace(/\.txt$/, ""), text };
   });

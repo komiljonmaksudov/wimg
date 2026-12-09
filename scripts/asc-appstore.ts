@@ -97,7 +97,12 @@ function notesFor(locale: string): string | undefined {
       console.log(`::warning::docs/play-whats-new/${file}.txt is for "${head.trim()}", not ${version}; "What's New" left empty`);
       return undefined;
     }
-    return rest.join("\n").trim();
+    // "ios:" lines are App-Store-only (prefix dropped), "android:" lines Play-only.
+    return rest
+      .filter((l) => !l.startsWith("android:"))
+      .map((l) => l.replace(/^ios:\s*/, ""))
+      .join("\n")
+      .trim();
   }
   return undefined;
 }

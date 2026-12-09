@@ -1,5 +1,6 @@
 # 1.0.6
 • ING: signing in should work now
+android:• New: "Show me" in Settings: try sorting all of a merchant's transactions at once, on sample data
 • The first fetch gets 3 months at most banks; you can choose more
 • If your bank answers unexpectedly, "Send report" emails the error codes, without account data
 • New in About wimg: "Write to us"
