@@ -207,6 +207,16 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_fuzz_tests.step);
     b.step("fuzz", "Parser fuzz tests (add --fuzz to fuzz)").dependOn(&run_fuzz_tests.step);
 
+    const report_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/fints_report.zig"),
+            .target = b.resolveTargetQuery(.{}),
+            .optimize = optimize,
+        }),
+    });
+    report_tests.root_module.link_libc = true; // fints.zig: gettimeofday
+    test_step.dependOn(&b.addRunArtifact(report_tests).step);
+
     const fints_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/fints.zig"),

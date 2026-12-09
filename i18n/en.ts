@@ -1401,6 +1401,11 @@ export const en: Record<string, string> = {
   "Nicht dabei? Manche Banken bieten kein FinTS an, z. B. N26, Revolut, Trade Republic, C24, bunq und Santander. Dort kannst du eine Datei importieren.": "Not listed? Some banks don't offer FinTS, e.g. N26, Revolut, Trade Republic, C24, bunq and Santander. There you can import a file instead.",
   "Deine Bank hat wimg noch nicht freigeschaltet. Banken nehmen neue Banking-Apps erst nach und nach auf. Versuch es in ein paar Tagen noch einmal.": "Your bank hasn't approved wimg yet. Banks add new banking apps over time. Try again in a few days.",
   "Noch nicht freigeschaltet": "Not approved yet",
+  "Bericht senden": "Send report",
+  "Keine Mail-App gefunden": "No mail app found",
+  "Schreib uns": "Write to us",
+  "Öffnet deine Mail-App. Nur die wimg-Version ist schon eingetragen.": "Opens your mail app. Only the wimg version is filled in.",
+  "Bericht konnte nicht erstellt werden": "Couldn't create the report",
   "Keine Bank gefunden": "No bank found",
   "Sicher verknüpft": "Securely linked",
   "FinTS 3.0 — verschlüsselt direkt mit deiner Bank. Login-Daten verlassen dein Gerät nicht.":

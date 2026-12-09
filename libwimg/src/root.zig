@@ -15,6 +15,7 @@ const Transaction = types.Transaction;
 const ImportResult = types.ImportResult;
 
 const fints_mod = @import("fints.zig");
+const fints_report_mod = @import("fints_report.zig");
 const fints_http_mod = @import("fints_http.zig");
 const mt940_mod = @import("mt940.zig");
 const camt_mod = @import("camt.zig");
@@ -1894,6 +1895,33 @@ comptime {
     @export(&wimg_fints_get_tan_media, .{ .name = "wimg_fints_get_tan_media" });
     @export(&wimg_fints_set_tan_medium, .{ .name = "wimg_fints_set_tan_medium" });
     @export(&wimg_set_http_callback, .{ .name = "wimg_set_http_callback" });
+    @export(&wimg_fints_report, .{ .name = "wimg_fints_report" });
+}
+
+/// The bank error report as {"to","subject","body"} for a mailto the user sends
+/// themselves. Input: three lines, "app\nstep\nerror" (the error may span the
+/// rest). Uses the current session (bank, offered methods); scrubbed in
+/// fints_report.zig: no PIN, login name, IBAN or account number.
+fn wimg_fints_report(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
+    const input = data[0..len];
+    var it = std.mem.splitScalar(u8, input, '\n');
+    const app = it.next() orelse "";
+    const step = it.next() orelse "";
+    const err = it.rest();
+    const S = struct {
+        var body_buf: [8192]u8 = undefined;
+        var json_buf: [65536]u8 = undefined; // escapes can grow a byte to 6
+    };
+    var bw = std.Io.Writer.fixed(&S.body_buf);
+    fints_report_mod.body(&bw, &fints_session, app, step, err[0..@min(err.len, 2000)]) catch {};
+    const name = if (banks_mod.findByBlz(fints_session.blz[0..])) |b| b.nameSlice() else "Bank";
+    var w = std.Io.Writer.fixed(&S.json_buf);
+    w.writeAll("{\"to\":\"" ++ fints_report_mod.address ++ "\",\"subject\":\"wimg-Bericht: ") catch return null;
+    writeJsonEscaped(&w, name) catch return null;
+    w.writeAll("\",\"body\":\"") catch return null;
+    writeJsonEscaped(&w, bw.buffered()) catch return null;
+    w.writeAll("\"}") catch return null;
+    return makeLengthPrefixed(w.buffered());
 }
 
 fn wimg_set_http_callback(cb: fints_http_mod.HttpCallback) callconv(.c) void {
@@ -2340,11 +2368,12 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
             var result_buf: [1024]u8 = undefined;
             if (resp.code_count > 0) {
                 const c = resp.codes[resp.code_count - 1];
-                const msg = std.fmt.bufPrint(&result_buf, "{{\"status\":\"error\",\"message\":\"{s} {s}\"}}", .{
-                    c.codeSlice(),
-                    c.textSlice(),
-                }) catch return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"TAN rejected\"}");
-                return makeLengthPrefixed(msg);
+                // Escaped: bank texts are ISO-8859-1 and may hold quotes (invalid JSON before).
+                var tw = std.Io.Writer.fixed(&result_buf);
+                tw.print("{{\"status\":\"error\",\"message\":\"{s} ", .{c.codeSlice()}) catch return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"TAN rejected\"}");
+                writeJsonEscaped(&tw, c.textSlice()) catch return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"TAN rejected\"}");
+                tw.writeAll("\"}") catch return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"TAN rejected\"}");
+                return makeLengthPrefixed(tw.buffered());
             }
             return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"TAN rejected\"}");
         }

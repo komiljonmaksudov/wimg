@@ -77,6 +77,8 @@ object WimgJni {
     external fun nativeFintsGetBanks(): String?
     external fun nativeFintsGetTanMedia(): String?
     external fun nativeFintsSetTanMedium(json: String): String?
+    /** "app\nstep\nerror" → {"to","subject","body"}: the scrubbed bank error report. */
+    external fun nativeFintsReport(text: String): String?
 
     // Rules + manual entries
     external fun nativeGetRules(): String?

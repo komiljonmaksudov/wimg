@@ -270,6 +270,10 @@ const uint8_t *wimg_fints_fetch(const uint8_t *data, uint32_t len);
 // Each entry: {"blz":"...","name":"...","url":"..."}
 const uint8_t *wimg_fints_get_banks(void);
 
+// Bank error report for a mailto the user sends themselves: {"to","subject","body"}.
+// Input: "app\nstep\nerror" (UTF-8). Scrubbed: no PIN, login name, IBAN, account number.
+const uint8_t *wimg_fints_report(const uint8_t *data, uint32_t len);
+
 // Fetch available TAN media from the bank (HKTAB).
 // Requires active session (call wimg_fints_connect first).
 // Returns length-prefixed JSON array: [{"name":"...","status":1},...]

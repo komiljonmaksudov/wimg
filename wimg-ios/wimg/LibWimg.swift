@@ -487,6 +487,22 @@ final class LibWimg {
         }
     }
 
+    struct FintsReport: Decodable { let to: String; let subject: String; let body: String }
+
+    /// The bank error report for a mailto the user sends themselves; libwimg builds
+    /// and scrubs it (no PIN, login name, IBAN or account number).
+    static func fintsReport(app: String, step: String, error: String) -> FintsReport? {
+        withWimgAbi {
+            let text = Array("\(app)\n\(step)\n\(error)".utf8)
+            let ptr: UnsafePointer<UInt8>? = text.withUnsafeBufferPointer { buf in
+                wimg_fints_report(buf.baseAddress, UInt32(buf.count))
+            }
+            guard let ptr else { return nil }
+            defer { wimg_free(ptr, 0) }
+            return try? decodeLengthPrefixed(ptr)
+        }
+    }
+
     static func fintsSetTanMedium(name: String) throws -> FintsStatusResult {
         try fintsCall("fintsSetTanMedium", TanMediumSetRequest(name: name)) { wimg_fints_set_tan_medium($0, $1) }
     }

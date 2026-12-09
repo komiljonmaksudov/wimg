@@ -105,6 +105,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.util.Calendar
 
 @Serializable
@@ -204,6 +206,36 @@ private fun bankText(r: FintsResult?): String = when {
     r.message.all { it.code < 128 } && r.message.contains(" failed") -> __t("Die Bank hat den Auftrag nicht ausgeführt.")
     else -> r.message
 }
+
+/**
+ * The bank error report: the user's mail app opens with a text libwimg built and
+ * scrubbed (bank codes, what the bank offers; no PIN, login, IBAN or bookings).
+ * Nothing is sent by wimg; the user reads it and decides.
+ */
+private fun sendBankReport(context: Context, step: String, r: FintsResult?) {
+    val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+    val app = "wimg $version, Android ${android.os.Build.VERSION.RELEASE}"
+    val err = listOfNotNull(r?.message, r?.codes).joinToString("\n").ifBlank { "keine Antwort" }
+    // Off the main thread: libwimg's lock may be held by a running fetch.
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        val raw = runCatching { com.wimg.app.bridge.LibWimg.native { WimgJni.nativeFintsReport("$app\n$step\n$err") } }.getOrNull()
+        val o = raw?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            if (o == null) { Dock.info(__t("Bericht konnte nicht erstellt werden")); return@withContext }
+            fun f(k: String) = o[k]?.jsonPrimitive?.content.orEmpty()
+            val uri = android.net.Uri.parse("mailto:" + f("to") + "?subject=" + android.net.Uri.encode(f("subject")) + "&body=" + android.net.Uri.encode(f("body")))
+            val intent = android.content.Intent(android.content.Intent.ACTION_SENDTO, uri).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }.onFailure { Dock.info(__t("Keine Mail-App gefunden"), f("to")) }
+        }
+    }
+}
+
+/**
+ * Worth a report: the bank answered with a FinTS code (3xxx/9xxx), and it isn't a
+ * refused login. libwimg's own messages ("PIN missing…") and no answer aren't.
+ */
+private fun reportable(r: FintsResult?) = r != null && !isAuthRejected(r) &&
+    Regex("\\b[39]\\d{3}\\b").containsMatchIn((r.message ?: "") + " " + (r.codes ?: ""))
 
 private fun forgetPin(context: Context, id: String) {
     // A wrong stored PIN must not be retried (daily background fetch), or the
@@ -403,6 +435,7 @@ private object FintsJob {
                     Changes.bump()
                     fetchedDock(n, result.duplicates?.takeIf { it > 0 }?.let { __t("%d schon vorhanden").format(it) }, BankConnections.get(context, connId)?.name)
                 }
+                reportable(result) -> Dock.error(__t("Abruf fehlgeschlagen"), bankText(result), __t("Bericht senden")) { sendBankReport(context, "Abruf", result) }
                 else -> Dock.error(__t("Abruf fehlgeschlagen"), bankText(result))
             }
             onDone(result)
@@ -548,6 +581,8 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
                     Dock.error(__t("Anmeldung abgelehnt"), bankText(r))
                     setup = true; step = Step.Login; pin = ""
                     error = bankText(r)
+                } else if (reportable(r)) {
+                    Dock.error(__t("Schnellabfrage fehlgeschlagen"), bankText(r), __t("Bericht senden")) { sendBankReport(context, "Schnellabfrage", r) }
                 } else {
                     Dock.error(__t("Schnellabfrage fehlgeschlagen"), bankText(r))
                 }
@@ -614,7 +649,7 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
                     saveLogin(b)
                     goTan(r, "connect")
                 }
-                else -> error = bankText(r)
+                else -> if (reportable(r)) Dock.error(__t("Anmeldung fehlgeschlagen"), bankText(r), __t("Bericht senden")) { sendBankReport(context, "Anmeldung", r) } else error = bankText(r)
             }
         }
     }

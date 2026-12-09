@@ -69,6 +69,9 @@ footer{margin:56px 0 40px;font-size:14px;color:var(--text2)}
   <h2>Claude and other AI assistants (optional)</h2>
   <p>With sync on, you can connect an AI assistant such as Claude to the sync server yourself (MCP). For each of the assistant's requests the server then decrypts your data in memory with your sync key, answers the request and stores nothing decrypted. It removes names, IBANs and similar details from the answers first. What the assistant does with the answers is governed by its own privacy policy. If you connect no assistant, the server never decrypts anything.</p>
 
+  <h2>Error reports to wimg (optional)</h2>
+  <p>If your bank answers in a way wimg doesn't expect, the app offers "Send report". Your own mail app then opens with a prepared email to <a href="mailto:wimg@mail.komiljonmaksudov.com">wimg@mail.komiljonmaksudov.com</a>. It contains your bank's name and bank code, the bank's error codes and texts, which TAN methods and formats the bank offers, the wimg version and the operating system. The app removes your PIN, login name, IBAN, account numbers and transactions first. You see the whole email before you send it and can change or delete anything. wimg itself sends nothing. We use the report only to fix the connection to your bank and delete it once that is done.</p>
+
   <h2 id="delete-data">Deleting your data</h2>
   <ul>
     <li><strong>On the phone:</strong> Settings › “Delete all data”. This deletes transactions, categories, rules, bank connections and the saved PIN. Uninstalling the app deletes everything too.</li>

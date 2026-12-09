@@ -22,6 +22,7 @@ struct FinTSView: View {
     @State private var displayBanks: [BankInfo] = []
     @State private var selectedBank: BankInfo?
     @State private var errorMessage: String?
+    @Environment(\.openURL) private var openURL
 
     // Cached keychain reads — avoid sync XPC to securityd on every body re-render.
     // Refreshed in onAppear and after writes (handleConnect, clearFintsPIN sites).
@@ -933,6 +934,26 @@ struct FinTSView: View {
                 .buttonStyle(.plain)
             }
 
+            if err.kind == .bank {
+                // The bank answered in a way wimg didn't expect: the user can send
+                // the codes (scrubbed by libwimg) from their own mail app.
+                Button {
+                    sendBankReport(err.detail)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "envelope")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(L("Bericht senden"))
+                            .font(WimgFont.font(.manrope, .heavy, 12, relativeTo: .caption))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(err.kind.color)
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
             if let retry = err.retryLabel {
                 Button {
                     handleRetry(for: err.kind)
@@ -961,6 +982,25 @@ struct FinTSView: View {
                 .stroke(err.kind.color.opacity(0.25), lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func sendBankReport(_ detail: String) {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let app = "wimg \(version), iOS \(UIDevice.current.systemVersion)"
+        let step: String
+        switch stage {
+        case .credentials, .tanMediumSelect: step = "Anmeldung"
+        case .tanChallenge: step = "TAN"
+        default: step = "Abruf"
+        }
+        guard let r = LibWimg.fintsReport(app: app, step: step, error: errorMessage ?? detail) else { return }
+        // Encoded by hand: URLComponents leaves "+" alone, which mail apps read as a space
+        // (FinTS segments are full of "+").
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=?#")
+        let q = { (v: String) in v.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+        guard let url = URL(string: "mailto:\(r.to)?subject=\(q(r.subject))&body=\(q(r.body))") else { return }
+        openURL(url) { ok in if !ok { errorMessage = L("Keine Mail-App gefunden") + " (\(r.to))" } }
     }
 
     private func handleRetry(for kind: ErrorKind) {

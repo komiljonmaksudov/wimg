@@ -65,6 +65,7 @@ extern const uint8_t *wimg_fints_fetch(const uint8_t *data, uint32_t len);
 extern const uint8_t *wimg_fints_get_banks(void);
 extern const uint8_t *wimg_fints_get_tan_media(void);
 extern const uint8_t *wimg_fints_set_tan_medium(const uint8_t *data, uint32_t len);
+extern const uint8_t *wimg_fints_report(const uint8_t *data, uint32_t len);
 
 // Helper: read 4-byte LE length-prefixed data and create a Java string, then free
 static jstring ptr_to_jstring(JNIEnv *env, const uint8_t *ptr) {
@@ -520,6 +521,14 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeFintsGetBanks)(JNIEnv *env, jobject obj) 
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeFintsGetTanMedia)(JNIEnv *env, jobject obj) {
     return ptr_to_jstring(env, wimg_fints_get_tan_media());
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(nativeFintsReport)(JNIEnv *env, jobject obj, jstring text) {
+    const char *data = (*env)->GetStringUTFChars(env, text, NULL);
+    jsize len = (*env)->GetStringUTFLength(env, text);
+    const uint8_t *ptr = wimg_fints_report((const uint8_t *)data, len);
+    (*env)->ReleaseStringUTFChars(env, text, data);
+    return ptr_to_jstring(env, ptr);
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeFintsSetTanMedium)(JNIEnv *env, jobject obj, jstring json) {
