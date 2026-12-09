@@ -212,13 +212,13 @@ private fun bankText(r: FintsResult?): String = when {
  * scrubbed (bank codes, what the bank offers; no PIN, login, IBAN or bookings).
  * Nothing is sent by wimg; the user reads it and decides.
  */
-private fun sendBankReport(context: Context, step: String, r: FintsResult?) {
+private fun sendBankReport(context: Context, step: String, blz: String?, r: FintsResult?) {
     val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
     val app = "wimg $version, Android ${android.os.Build.VERSION.RELEASE}"
     val err = listOfNotNull(r?.message, r?.codes).joinToString("\n").ifBlank { "keine Antwort" }
     // Off the main thread: libwimg's lock may be held by a running fetch.
     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-        val raw = runCatching { com.wimg.app.bridge.LibWimg.native { WimgJni.nativeFintsReport("$app\n$step\n$err") } }.getOrNull()
+        val raw = runCatching { com.wimg.app.bridge.LibWimg.native { WimgJni.nativeFintsReport("$app\n$step\n${blz.orEmpty()}\n$err") } }.getOrNull()
         val o = raw?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
             if (o == null) { Dock.info(__t("Bericht konnte nicht erstellt werden")); return@withContext }
@@ -435,7 +435,7 @@ private object FintsJob {
                     Changes.bump()
                     fetchedDock(n, result.duplicates?.takeIf { it > 0 }?.let { __t("%d schon vorhanden").format(it) }, BankConnections.get(context, connId)?.name)
                 }
-                reportable(result) -> Dock.error(__t("Abruf fehlgeschlagen"), bankText(result), __t("Bericht senden")) { sendBankReport(context, "Abruf", result) }
+                reportable(result) -> Dock.error(__t("Abruf fehlgeschlagen"), bankText(result), __t("Bericht senden")) { sendBankReport(context, "Abruf", BankConnections.get(context, connId)?.blz, result) }
                 else -> Dock.error(__t("Abruf fehlgeschlagen"), bankText(result))
             }
             onDone(result)
@@ -582,7 +582,7 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
                     setup = true; step = Step.Login; pin = ""
                     error = bankText(r)
                 } else if (reportable(r)) {
-                    Dock.error(__t("Schnellabfrage fehlgeschlagen"), bankText(r), __t("Bericht senden")) { sendBankReport(context, "Schnellabfrage", r) }
+                    Dock.error(__t("Schnellabfrage fehlgeschlagen"), bankText(r), __t("Bericht senden")) { sendBankReport(context, "Schnellabfrage", bank?.blz, r) }
                 } else {
                     Dock.error(__t("Schnellabfrage fehlgeschlagen"), bankText(r))
                 }
@@ -649,7 +649,7 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
                     saveLogin(b)
                     goTan(r, "connect")
                 }
-                else -> if (reportable(r)) Dock.error(__t("Anmeldung fehlgeschlagen"), bankText(r), __t("Bericht senden")) { sendBankReport(context, "Anmeldung", r) } else error = bankText(r)
+                else -> if (reportable(r)) Dock.error(__t("Anmeldung fehlgeschlagen"), bankText(r), __t("Bericht senden")) { sendBankReport(context, "Anmeldung", b.blz, r) } else error = bankText(r)
             }
         }
     }

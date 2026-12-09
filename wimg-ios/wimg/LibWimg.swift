@@ -491,9 +491,9 @@ final class LibWimg {
 
     /// The bank error report for a mailto the user sends themselves; libwimg builds
     /// and scrubs it (no PIN, login name, IBAN or account number).
-    static func fintsReport(app: String, step: String, error: String) -> FintsReport? {
+    static func fintsReport(app: String, step: String, blz: String, error: String) -> FintsReport? {
         withWimgAbi {
-            let text = Array("\(app)\n\(step)\n\(error)".utf8)
+            let text = Array("\(app)\n\(step)\n\(blz)\n\(error)".utf8)
             let ptr: UnsafePointer<UInt8>? = text.withUnsafeBufferPointer { buf in
                 wimg_fints_report(buf.baseAddress, UInt32(buf.count))
             }

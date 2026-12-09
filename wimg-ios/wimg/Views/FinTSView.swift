@@ -993,7 +993,7 @@ struct FinTSView: View {
         case .tanChallenge: step = "TAN"
         default: step = "Abruf"
         }
-        guard let r = LibWimg.fintsReport(app: app, step: step, error: errorMessage ?? detail) else { return }
+        guard let r = LibWimg.fintsReport(app: app, step: step, blz: selectedBank?.blz ?? "", error: errorMessage ?? detail) else { return }
         // Encoded by hand: URLComponents leaves "+" alone, which mail apps read as a space
         // (FinTS segments are full of "+").
         var allowed = CharacterSet.urlQueryAllowed

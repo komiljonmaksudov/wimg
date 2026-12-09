@@ -106,5 +106,5 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8      
 fn wimg_fints_get_banks() callconv(.c) ?[*]const u8
 fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8                               // HKTAB → media JSON
 fn wimg_fints_set_tan_medium(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8  // {"name":"..."}
-fn wimg_fints_report(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8         // "app\nstep\nerror" → {"to","subject","body"}, scrubbed (fints_report.zig)
+fn wimg_fints_report(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8         // "app\nstep\nblz\nerror" → {"to","subject","body"}, scrubbed (fints_report.zig)
 ```

@@ -109,9 +109,13 @@ fn isDate(run: []const u8) bool {
 }
 
 /// The email body. `app` = "wimg 1.0.6, Android 15", `step` = what failed
-/// ("Anmeldung", "TAN", "Abruf"), `err` = the error text and codes the app got.
-pub fn body(w: *std.Io.Writer, session: *const fints.FintsSession, app: []const u8, step: []const u8, err: []const u8) !void {
-    const blz = session.blz[0..];
+/// ("Anmeldung", "TAN", "Abruf"), `blz` = the bank that failed (empty: the
+/// session's), `err` = the error text and codes the app got. When the session
+/// already belongs to another bank (the user moved on before tapping), the
+/// report names the failed bank and leaves out what the other one offers.
+pub fn body(w: *std.Io.Writer, session: *const fints.FintsSession, app: []const u8, step: []const u8, blz_in: []const u8, err: []const u8) !void {
+    const same = blz_in.len == 0 or std.mem.eql(u8, blz_in, session.blz[0..]);
+    const blz = if (same) session.blz[0..] else blz_in;
     const name = if (banks.findByBlz(blz)) |b| b.nameSlice() else "unbekannt";
     try w.writeAll("Hallo,\n\nmeine Bank hat anders geantwortet, als wimg erwartet.\n\n");
     try w.print("Bank: {s} (BLZ {s})\n", .{ name, blz });
@@ -121,6 +125,11 @@ pub fn body(w: *std.Io.Writer, session: *const fints.FintsSession, app: []const 
     try scrub(w, app, session);
     try w.writeAll("\n\nAntwort der Bank:\n");
     try scrub(w, err, session);
+    if (!same) {
+        try w.writeAll("\n\n(Die Verbindung gehört inzwischen zu einer anderen Bank; was die Bank anbietet, fehlt deshalb.)\n");
+        try w.writeAll("\n(Ohne PIN, Kennung, Kontonummer und Umsätze. Du kannst alles vor dem Senden lesen und löschen.)\n");
+        return;
+    }
     try w.writeAll("\n\nWas die Bank anbietet:\n");
     try w.writeAll("TAN-Verfahren:");
     for (session.tan_methods[0..session.tan_method_count]) |*m| {
@@ -151,7 +160,7 @@ fn render(err: []const u8) ![]const u8 {
     };
     S.s = testSession();
     var w = std.Io.Writer.fixed(&S.buf);
-    try body(&w, &S.s, "wimg 1.0.6, Android 15", "Abruf", err);
+    try body(&w, &S.s, "wimg 1.0.6, Android 15", "Abruf", "", err);
     return w.buffered();
 }
 
@@ -190,7 +199,7 @@ test "report: grouped numbers, spaced IBANs and session names are masked" {
     @memcpy(S.s.tan_medium_name[0..10], "iPhone Max");
     S.s.tan_medium_name_len = 10;
     var w = std.Io.Writer.fixed(&S.buf);
-    try body(&w, &S.s, "wimg", "Abruf", "Konto DE89 3704 0044 0532 0130 00 von MAX MUSTER X gesperrt; Karte 1234 5678 9012 3456; Kto 0532/0130/00; HKTAN iPhone Max; 9050 Die Nachricht; 3040 weitere 20261116 bis 20261209");
+    try body(&w, &S.s, "wimg", "Abruf", "20041177", "Konto DE89 3704 0044 0532 0130 00 von MAX MUSTER X gesperrt; Karte 1234 5678 9012 3456; Kto 0532/0130/00; HKTAN iPhone Max; 9050 Die Nachricht; 3040 weitere 20261116 bis 20261209");
     const out = w.buffered();
     for ([_][]const u8{ "3704", "0532", "MAX MUSTER", "5678", "9012", "iPhone Max" }) |leak| {
         if (std.mem.indexOf(u8, out, leak) != null) {
@@ -201,4 +210,18 @@ test "report: grouped numbers, spaced IBANs and session names are masked" {
     try std.testing.expect(std.mem.indexOf(u8, out, "9050 Die Nachricht") != null);
     try std.testing.expect(std.mem.indexOf(u8, out, "3040 weitere") != null);
     try std.testing.expect(std.mem.indexOf(u8, out, "20261116 bis 20261209") != null);
+}
+
+test "report: a session at another bank is not described as the failed one" {
+    const S = struct {
+        var buf: [4096]u8 = undefined;
+        var s: fints.FintsSession = undefined;
+    };
+    S.s = testSession(); // comdirect
+    var w = std.Io.Writer.fixed(&S.buf);
+    try body(&w, &S.s, "wimg", "Abruf", "12030000", "9050 Fehler");
+    const out = w.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, out, "(BLZ 12030000)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "20041177") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "TAN-Verfahren") == null);
 }
