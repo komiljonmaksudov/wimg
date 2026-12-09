@@ -78,7 +78,8 @@ build-android      → libwimg.so + GitHub APK (`github` build type: release cod
                      + signed Play bundle if the upload keystore secrets exist
                      + upload to the closed track "alpha", then the same bundle to
                        production (scripts/play-upload.ts, secret PLAY_SERVICE_ACCOUNT_JSON).
-                       Notes: docs/play-whats-new/<lang>.txt, first line "# <version>";
+                       Notes: docs/play-whats-new/<lang>.txt, first line "# <version>"
+                       (a line starting "android:" goes to Play only, "ios:" to the App Store only);
                        stale → alpha draft only, nothing goes to review or production
   ↓
 release            → GitHub Release: XCFramework, .so, APK
