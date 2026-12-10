@@ -65,6 +65,9 @@ targets:
         CFBundleDisplayName: wimg
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # German and English (the App Store listed only English up to 1.0.5).
+        # The texts come from #L; de.lproj/en.lproj hold the permission texts.
+        CFBundleLocalizations: [de, en]
         NSFaceIDUsageDescription: "wimg verwendet Face ID, um deine Finanzdaten zu schützen."
         NSCameraUsageDescription: "wimg nutzt die Kamera nur, um den QR-Code deines Sync-Schlüssels zu lesen."
         # Static weights from scripts/ios-fonts.py (Components/Wimg.swift → WimgFont)

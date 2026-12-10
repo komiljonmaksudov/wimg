@@ -1,0 +1,3 @@
+/* Also tells the App Store that wimg speaks German (the in-app texts come from #L, not .lproj). */
+"NSFaceIDUsageDescription" = "wimg verwendet Face ID, um deine Finanzdaten zu schützen.";
+"NSCameraUsageDescription" = "wimg nutzt die Kamera nur, um den QR-Code deines Sync-Schlüssels zu lesen.";
