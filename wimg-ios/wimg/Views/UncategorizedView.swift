@@ -15,6 +15,12 @@ struct UncategorizedView: View {
     @State private var groups: [UncatGroup]?
     @State private var open: UncatGroup?
 
+    init(account: String?, period: TxPeriod? = nil) {
+        self.account = account
+        self.period = period
+        _groups = State(initialValue: UncatCache.get(account, period))
+    }
+
     var body: some View {
         BandScreen(title: L("Unkategorisiert"), pushed: true) {
             if let period { Text(period.label).wimgStyle(WimgType.bandOver).foregroundStyle(Wimg.bandSub) }
@@ -59,7 +65,12 @@ struct UncategorizedView: View {
 
     private func load() async {
         let acct = account, from = period?.from, to = period?.to
-        groups = await Task.detached { LibWimg.getUncategorized(account: acct, from: from, to: to) }.value
+        let p = period
+        groups = await Task.detached {
+            let g = LibWimg.getUncategorized(account: acct, from: from, to: to)
+            UncatCache.put(acct, p, g)
+            return g
+        }.value
     }
 
     private func sort(_ g: UncatGroup, _ category: Int) {
@@ -79,5 +90,29 @@ struct UncategorizedView: View {
         TxTarget.shared.category = 0
         TxTarget.shared.period = period
         AppNav.shared.open(.transactions)
+    }
+}
+
+/// The list behind Übersicht's Unkategorisiert row, loaded with Home's data so a
+/// tap shows it at once (it used to open empty until libwimg was free).
+enum UncatCache {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var lists: [String: [UncatGroup]] = [:]
+
+    private static func key(_ account: String?, _ period: TxPeriod?) -> String { (account ?? "") + ":" + (period?.key ?? "") }
+
+    static func get(_ account: String?, _ period: TxPeriod?) -> [UncatGroup]? {
+        lock.lock(); defer { lock.unlock() }
+        return lists[key(account, period)]
+    }
+
+    static func put(_ account: String?, _ period: TxPeriod?, _ groups: [UncatGroup]) {
+        lock.lock(); defer { lock.unlock() }
+        lists[key(account, period)] = groups
+    }
+
+    /// Off the main thread (Home's loader).
+    static func prefetch(_ account: String?, _ period: TxPeriod) {
+        put(account, period, LibWimg.getUncategorized(account: account, from: period.from, to: period.to))
     }
 }

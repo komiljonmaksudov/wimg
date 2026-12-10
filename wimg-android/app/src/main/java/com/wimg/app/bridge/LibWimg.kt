@@ -48,20 +48,24 @@ object LibWimg {
 
     // --- Transactions ---
 
-    fun getTransactions(): List<Transaction> = lock.withLock {
-        val str = WimgJni.nativeGetTransactions() ?: return emptyList()
-        json.decodeFromString(str)
+    // The JNI call hands back a Java string (a copy), so the lock is only held
+    // while libwimg builds it: decoding thousands of bookings outside it keeps
+    // other pages from waiting (Unkategorisiert waited ~1 s behind these at start).
+
+    fun getTransactions(): List<Transaction> {
+        val str = lock.withLock { WimgJni.nativeGetTransactions() } ?: return emptyList()
+        return json.decodeFromString(str)
     }
 
-    fun getTransactionsFiltered(account: String?): List<Transaction> = lock.withLock {
-        val str = WimgJni.nativeGetTransactionsFiltered(account ?: "") ?: return emptyList()
-        json.decodeFromString(str)
+    fun getTransactionsFiltered(account: String?): List<Transaction> {
+        val str = lock.withLock { WimgJni.nativeGetTransactionsFiltered(account ?: "") } ?: return emptyList()
+        return json.decodeFromString(str)
     }
 
     /** Not yet booked ("vorgemerkt"), from the last bank fetch. Never counted in totals. */
-    fun getPending(account: String?): List<Transaction> = lock.withLock {
-        val str = WimgJni.nativeGetPending(account ?: "") ?: return emptyList()
-        runCatching { json.decodeFromString<List<Transaction>>(str) }.getOrDefault(emptyList())
+    fun getPending(account: String?): List<Transaction> {
+        val str = lock.withLock { WimgJni.nativeGetPending(account ?: "") } ?: return emptyList()
+        return runCatching { json.decodeFromString<List<Transaction>>(str) }.getOrDefault(emptyList())
     }
 
     /** Uncategorised spending by merchant, largest first. Giving [UncatGroup.id] a category sorts the group. */

@@ -154,11 +154,14 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
     // With nothing cached (first start, cold start) load once right away, like
     // Rückblick: the first frame drew the full layout with 0,00 € and the period
     // ring, then switched to "Noch keine Umsätze" and the bar jumped narrower.
+    // Loaded right here: the effect below then doesn't load the same again (at
+    // start both did, each reading every booking).
+    var freshAtStart by remember { mutableStateOf(false) }
     var data by remember {
         val key = if (period != null) homePeriodKey(period.from, selectedAccount) else homeKey(year, month, selectedAccount, compare)
         mutableStateOf(com.wimg.app.ui.components.ScreenCache.get<HomeData>(key) ?: runCatching {
             (if (period != null) loadHomeRange(period, prevPeriod, selectedAccount) else loadHome(year, month, selectedAccount, compare))
-                .also { com.wimg.app.ui.components.ScreenCache.put(key, it) }
+                .also { com.wimg.app.ui.components.ScreenCache.put(key, it); freshAtStart = true }
         }.getOrNull())
     }
     var pickerOpen by remember { mutableStateOf(false) }
@@ -171,10 +174,15 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
 
     LaunchedEffect(year, month, selectedAccount, compare, reload, period, com.wimg.app.ui.components.Changes.version) {
         val key = if (period != null) homePeriodKey(period.from, selectedAccount) else homeKey(year, month, selectedAccount, compare)
-        com.wimg.app.ui.components.ScreenCache.get<HomeData>(key)?.let { data = it }
-        data = withContext(Dispatchers.IO) {
-            if (period != null) loadHomeRange(period, prevPeriod, selectedAccount) else loadHome(year, month, selectedAccount, compare)
-        }.also { com.wimg.app.ui.components.ScreenCache.put(key, it) }
+        if (freshAtStart) freshAtStart = false else {
+            com.wimg.app.ui.components.ScreenCache.get<HomeData>(key)?.let { data = it }
+            data = withContext(Dispatchers.IO) {
+                if (period != null) loadHomeRange(period, prevPeriod, selectedAccount) else loadHome(year, month, selectedAccount, compare)
+            }.also { com.wimg.app.ui.components.ScreenCache.put(key, it) }
+        }
+        // The list behind the Unkategorisiert row, for the period shown (same as the tap).
+        val uncatPeriod = period?.let { txPeriodOf(it, periods?.isSalary == true) } ?: monthPeriod(year, month)
+        withContext(Dispatchers.IO) { prefetchUncategorized(selectedAccount, uncatPeriod) }
         withContext(Dispatchers.IO) { com.wimg.app.services.WidgetDataWriter.writeSummary(context) }
     }
     // Early in a month: last month's Rückblick, once, docked on the bar. With

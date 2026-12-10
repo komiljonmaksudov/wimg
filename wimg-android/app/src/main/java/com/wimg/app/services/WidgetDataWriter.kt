@@ -36,7 +36,8 @@ object WidgetDataWriter {
         val open = due.filter { !inRange(it.last_seen) }.sumOf { abs(it.amount) }
         val next = fixed.filter { (it.next_due ?: "") >= today }.minByOrNull { it.next_due!! }
 
-        val todayTx = LibWimg.getTransactionsFiltered(null).filter { it.date == today && !it.isExcluded }
+        // Today's sum and count from libwimg (same filter), not every booking decoded.
+        val todaySummary = LibWimg.getSummaryRange(today, today, null)
 
         val overdueDay = periods?.salary?.takeIf { periods.isSalary && it.overdue_days > 0 }?.day ?: 0
         val data = WidgetData(
@@ -54,8 +55,8 @@ object WidgetDataWriter {
             fixedOpen = open,
             nextMerchant = next?.displayName,
             nextDate = next?.next_due,
-            todaySum = todayTx.sumOf { it.amount },
-            todayCount = todayTx.size,
+            todaySum = todaySummary?.let { it.income + it.expenses } ?: 0.0,
+            todayCount = todaySummary?.tx_count ?: 0,
             updatedAt = System.currentTimeMillis(),
             mode = periods?.mode ?: "calendar",
             startDay = periods?.day ?: 1,

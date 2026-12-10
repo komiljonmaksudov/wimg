@@ -145,9 +145,11 @@ final class LibWimg {
         try getTransactionsFiltered(account: nil)
     }
 
+    /// The bytes are copied under the lock and decoded after it: decoding thousands
+    /// of bookings inside it kept other pages (Unkategorisiert) waiting.
     static func getTransactionsFiltered(account: String?) throws -> [Transaction] {
-        try withWimgAbi {
-            guard isInitialized, !isResetting else { return [] }
+        let data: Data? = try withWimgAbi {
+            guard isInitialized, !isResetting else { return nil }
             let ptr = withAccountFilter(account) { p, len in
                 wimg_get_transactions_filtered(p, len)
             }
@@ -156,11 +158,13 @@ final class LibWimg {
                 if err.contains("buffer too small") {
                     throw WimgError.operationFailed("getTransactions", "Zu viele Transaktionen zum Anzeigen. Daten sind gespeichert, aber der Anzeigepuffer ist voll.")
                 }
-                return []
+                return nil
             }
             defer { wimg_free(ptr, 0) }
-            return (try? decodeLengthPrefixed(ptr)) ?? []
+            return copyLengthPrefixed(ptr)
         }
+        guard let data else { return [] }
+        return (try? decodeJson(data)) ?? []
     }
 
     /// Returns how many other bookings of the same merchant moved with it (libwimg moves
@@ -866,8 +870,16 @@ final class LibWimg {
 
     /// Read a length-prefixed string (4 bytes LE length + data) and decode as JSON.
     private static func decodeLengthPrefixed<T: Decodable>(_ ptr: UnsafePointer<UInt8>) throws -> T {
+        try decodeJson(copyLengthPrefixed(ptr))
+    }
+
+    private static func copyLengthPrefixed(_ ptr: UnsafePointer<UInt8>) -> Data {
         let len = UInt32(ptr[0]) | (UInt32(ptr[1]) << 8) | (UInt32(ptr[2]) << 16) | (UInt32(ptr[3]) << 24)
-        var data = Data(bytes: ptr.advanced(by: 4), count: Int(len))
+        return Data(bytes: ptr.advanced(by: 4), count: Int(len))
+    }
+
+    private static func decodeJson<T: Decodable>(_ raw: Data) throws -> T {
+        var data = raw
         // Defensive: FinTS MT940 :86: fields occasionally carry embedded 0x00
         // bytes that survive into description text. Foundation's JSONDecoder
         // rejects raw NUL inside string literals ("Unescaped control character

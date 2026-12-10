@@ -39,6 +39,13 @@ object UncatTarget {
     var period: TxPeriod? = null
 }
 
+internal fun uncatKey(account: String?, period: TxPeriod?) = "uncat:" + (account ?: "") + ":" + (period?.key ?: "")
+
+/** Home loads the list with its own data (IO thread), so a tap on its row shows it at once. */
+internal fun prefetchUncategorized(account: String?, period: TxPeriod?) {
+    com.wimg.app.ui.components.ScreenCache.put(uncatKey(account, period), LibWimg.getUncategorized(account, period?.from, period?.to))
+}
+
 /** At most this many merchants; the rest are in "Alle Umsätze ohne Kategorie". */
 private const val MAX_ROWS = 100
 
@@ -51,7 +58,7 @@ private const val MAX_ROWS = 100
 fun UncategorizedScreen(navController: NavController?, account: String?) {
     val scope = rememberCoroutineScope()
     val period = remember { UncatTarget.period }
-    val cacheKey = "uncat:" + (account ?: "") + ":" + (period?.key ?: "")
+    val cacheKey = uncatKey(account, period)
     var groups by remember { mutableStateOf(ScreenCache.get<List<UncatGroup>>(cacheKey)) }
     var open by remember { mutableStateOf<UncatGroup?>(null) }
     LaunchedEffect(Unit) { TourEvents.emit("nav.uncategorized") }

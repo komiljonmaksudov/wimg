@@ -387,7 +387,10 @@ struct HomeView: View {
     private func load() async {
         let sel = selection, account = selectedAccount
         let prev = sel.previous(in: periods.data)
+        let uncat = sel.txPeriod(salary: salaryMode)
         data = await Task.detached { HomeData.load(sel, prev: prev, account: account) }.value
+        // The list behind the Unkategorisiert row, for the period shown (same as the tap).
+        await Task.detached { UncatCache.prefetch(account, uncat) }.value
     }
 }
 
