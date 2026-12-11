@@ -218,6 +218,10 @@ pub const TanMethod = struct {
 };
 
 pub const max_tan_methods = 24;
+/// Statement request inputs: YYYYMMDD (10 leaves room for YYYY-MM-DD), and the
+/// bank's continuation token (FinTS says an..35; some banks send more).
+pub const max_date_len = 10;
+pub const max_touchdown_len = 128;
 
 /// FinTS response code.
 pub const ResponseCode = struct {
@@ -256,6 +260,10 @@ pub const ResponseCode = struct {
 /// a time, so every response shares this store.
 pub const camt_capacity = 3 * 1024 * 1024;
 var camt_store: [camt_capacity]u8 = undefined;
+/// Booked MT940, same way (it was 32 KB inside the response: a page of ~200
+/// bookings was cut and its tail never imported).
+pub const mt940_capacity = 3 * 1024 * 1024;
+var mt940_store: [mt940_capacity]u8 = undefined;
 
 /// Parsed response from a FinTS message exchange.
 pub const ParsedResponse = struct {
@@ -265,8 +273,10 @@ pub const ParsedResponse = struct {
     dialog_id_len: u8,
     system_id: [32]u8,
     system_id_len: u8,
-    mt940_data: [32768]u8, // up to 32 KB of MT940 data (booked only)
+    mt940_data: *[mt940_capacity]u8, // booked MT940, in `mt940_store`
     mt940_len: u32,
+    /// Some part of the answer didn't fit its buffer and was cut.
+    truncated: bool,
     camt_data: *[camt_capacity]u8, // booked CAMT XML, in `camt_store`
     camt_len: u32,
     // Not yet booked ("vorgemerkt"): HIKAZ DE 2 (MT942) / HICAZ DE 4 (camt.052).
@@ -292,6 +302,7 @@ pub const ParsedResponse = struct {
         r.dialog_id_len = 0;
         r.system_id_len = 0;
         r.mt940_len = 0;
+        r.truncated = false;
         r.camt_len = 0;
         r.pending_mt940_len = 0;
         r.pending_camt_len = 0;
@@ -301,7 +312,7 @@ pub const ParsedResponse = struct {
         r.has_tan_request = false;
         r.decoupled = false;
         r.tan_media_count = 0;
-        @memset(&r.mt940_data, 0);
+        r.mt940_data = &mt940_store;
         r.camt_data = &camt_store;
         @memset(&r.pending_mt940_data, 0);
         @memset(&r.pending_camt_data, 0);
@@ -713,6 +724,9 @@ fn buildAuthInitFor(session: *const FintsSession, hktan_segment_ref: []const u8,
 /// Build HKKAZ (fetch bank statements) message.
 /// Uses HNVSK/HNVSD security envelope with PIN in HNSHA.
 pub fn buildFetchStatements(session: *const FintsSession, from: []const u8, to: []const u8, touchdown: []const u8, buf: []u8) ?usize {
+    // Dates are YYYYMMDD; the touchdown comes from the bank (untrusted). With
+    // these caps the buffers below hold the longest account form.
+    if (from.len > max_date_len or to.len > max_date_len or touchdown.len > max_touchdown_len) return null;
     var inner_buf: [4096]u8 = undefined;
     var inner_pos: usize = 0;
 
@@ -726,7 +740,8 @@ pub fn buildFetchStatements(session: *const FintsSession, from: []const u8, to: 
 
     // HKKAZ — Account statements MT940 (seg 3)
     // Kontoverbindung DEG = Ktonr:Unterkonto:Laenderkennung:BLZ
-    var acct_buf: [128]u8 = undefined;
+    // Escaped login (≤ 128) + ":0:280:" + BLZ, or the HIUPD account (≤ 96).
+    var acct_buf: [160]u8 = undefined;
     var acct_pos: usize = 0;
     if (session.account_ktv_len > 0) {
         const ktv = session.accountKtvSlice();
@@ -744,7 +759,8 @@ pub fn buildFetchStatements(session: *const FintsSession, from: []const u8, to: 
     // Write HKKAZ manually (DEG colons must not be escaped).
     // v5(Account2)/v6(Account3): account:subaccount:280:BLZ
     // v7(KTI1): iban+bic+account+subaccount+280:BLZ
-    var kaz_buf: [256]u8 = undefined;
+    // Header + KTI1 (≤ 260) + dates + touchdown (≤ 128): under 512.
+    var kaz_buf: [512]u8 = undefined;
     var kaz_pos: usize = 0;
     const kaz_header = switch (hikaz_ver) {
         6 => "HKKAZ:3:6+",
@@ -816,6 +832,7 @@ pub fn buildPendingCamt(session: *const FintsSession, from: []const u8, to: []co
 }
 
 fn buildCamtRequest(session: *const FintsSession, from: []const u8, to: []const u8, touchdown: []const u8, buf: []u8, short_kti: bool) ?usize {
+    if (from.len > max_date_len or to.len > max_date_len or touchdown.len > max_touchdown_len) return null;
     var inner_buf: [4096]u8 = undefined;
     var inner_pos: usize = 0;
 
@@ -1063,6 +1080,13 @@ pub fn buildDialogEndWithSecFunc(session: *const FintsSession, sec_func: []const
 
 /// Parse a FinTS response message, updating session state.
 pub fn parseResponse(session: *FintsSession, data: []const u8, out: *ParsedResponse) void {
+    parseResponseAt(session, data, out, 0);
+}
+
+/// A real answer has one HNVSD envelope. An envelope inside an envelope is read
+/// too (`depth` 1), deeper ones are ignored: the bank's bytes are untrusted, and
+/// unbounded nesting ran the stack out.
+fn parseResponseAt(session: *FintsSession, data: []const u8, out: *ParsedResponse, depth: u8) void {
     // Split by unescaped segment delimiter '
     var seg_iter = SegmentIterator{ .data = data, .pos = 0 };
     while (seg_iter.next()) |segment| {
@@ -1091,7 +1115,7 @@ pub fn parseResponse(session: *FintsSession, data: []const u8, out: *ParsedRespo
                 const plen = @min(inner.len, 120);
                 dbg.print("[FinTS Zig] HNVSD inner[0..{d}]='{s}'\n", .{ plen, inner[0..plen] });
                 dbg.print("[FinTS Zig] HNVSD inner.len={d}, segment.len={d}\n", .{ inner.len, segment.len });
-                parseResponse(session, inner, out);
+                if (depth < 2) parseResponseAt(session, inner, out, depth + 1);
             } else {
                 dbg.print("[FinTS Zig] HNVSD: extractEnvelopeContent returned null!\n", .{});
             }
@@ -2029,7 +2053,7 @@ fn extractTanChallenge(segment: []const u8, out: *ParsedResponse) void {
             var has_digits = false;
             while (p < segment.len and segment[p] >= '0' and segment[p] <= '9') : (p += 1) {
                 has_digits = true;
-                bin_len = (bin_len * 10) + @as(usize, segment[p] - '0');
+                bin_len = bin_len *| 10 +| @as(usize, segment[p] - '0'); // saturate: untrusted
             }
             if (has_digits and p < segment.len and segment[p] == '@') {
                 const data_start = p + 1;
@@ -2171,24 +2195,38 @@ fn extractMt940(segment: []const u8, out: *ParsedResponse) void {
 fn appendMt940(out: *ParsedResponse, chunk: []const u8) void {
     if (chunk.len == 0) return;
     const offset: usize = out.mt940_len;
-    if (offset >= out.mt940_data.len) return;
+    if (offset >= out.mt940_data.len) {
+        out.truncated = true;
+        return;
+    }
     const copy_len = @min(chunk.len, out.mt940_data.len - offset);
+    if (copy_len < chunk.len) out.truncated = true;
     @memcpy(out.mt940_data[offset .. offset + copy_len], chunk[0..copy_len]);
     out.mt940_len = @intCast(offset + copy_len);
 }
 
 fn appendPendingMt940(out: *ParsedResponse, chunk: []const u8) void {
     const offset: usize = out.pending_mt940_len;
-    if (chunk.len == 0 or offset >= out.pending_mt940_data.len) return;
+    if (chunk.len == 0) return;
+    if (offset >= out.pending_mt940_data.len) {
+        out.truncated = true;
+        return;
+    }
     const copy_len = @min(chunk.len, out.pending_mt940_data.len - offset);
+    if (copy_len < chunk.len) out.truncated = true;
     @memcpy(out.pending_mt940_data[offset .. offset + copy_len], chunk[0..copy_len]);
     out.pending_mt940_len = @intCast(offset + copy_len);
 }
 
 fn appendPendingCamt(out: *ParsedResponse, chunk: []const u8) void {
     const offset: usize = out.pending_camt_len;
-    if (chunk.len == 0 or offset >= out.pending_camt_data.len) return;
+    if (chunk.len == 0) return;
+    if (offset >= out.pending_camt_data.len) {
+        out.truncated = true;
+        return;
+    }
     const copy_len = @min(chunk.len, out.pending_camt_data.len - offset);
+    if (copy_len < chunk.len) out.truncated = true;
     @memcpy(out.pending_camt_data[offset .. offset + copy_len], chunk[0..copy_len]);
     out.pending_camt_len = @intCast(offset + copy_len);
 }
@@ -2196,8 +2234,12 @@ fn appendPendingCamt(out: *ParsedResponse, chunk: []const u8) void {
 fn appendCamt(out: *ParsedResponse, chunk: []const u8) void {
     if (chunk.len == 0) return;
     const offset: usize = out.camt_len;
-    if (offset >= out.camt_data.len) return;
+    if (offset >= out.camt_data.len) {
+        out.truncated = true;
+        return;
+    }
     const copy_len = @min(chunk.len, out.camt_data.len - offset);
+    if (copy_len < chunk.len) out.truncated = true;
     @memcpy(out.camt_data[offset .. offset + copy_len], chunk[0..copy_len]);
     out.camt_len = @intCast(offset + copy_len);
 }

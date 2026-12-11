@@ -2416,16 +2416,16 @@ fn selectTanSecFuncFromSync(sync_resp: *const fints_mod.ParsedResponse, session:
 fn extractTouchdownToken(resp: *const fints_mod.ParsedResponse, out_buf: []u8) []const u8 {
     for (resp.codes[0..resp.code_count]) |*c| {
         if (!std.mem.eql(u8, c.codeSlice(), "3040")) continue;
-        // Prefer structured parameter field first, then fallback to message text.
-        const candidates = [_][]const u8{
-            c.parameterSlice(),
-            c.textSlice(),
-        };
-
-        for (candidates) |candidate| {
-            const token = normalizeTouchdownToken(candidate, out_buf);
-            if (token.len > 0) return token;
+        // The structured parameter is the token itself, already escaped for the
+        // wire: taken as it is (a token like "2026-11-16-12.30?:45" has colons).
+        const param = std.mem.trim(u8, c.parameterSlice(), " \t\r\n");
+        if (param.len > 0 and param.len <= out_buf.len) {
+            @memcpy(out_buf[0..param.len], param);
+            return out_buf[0..param.len];
         }
+        // Only a text: the token is its tail after ":" or "=".
+        const token = normalizeTouchdownToken(c.textSlice(), out_buf);
+        if (token.len > 0) return token;
     }
     return "";
 }
@@ -3053,6 +3053,7 @@ test "sign-in: only a refused login counts as a wrong PIN" {
 /// dialog end hands the lock back (another call may set its own error meanwhile).
 fn fetchAbandoned(msg_buf: *[8192]u8, resp_buf: []u8) ?[*]const u8 {
     sendDialogEnd(&fints_session, fints_session.tanSecFuncSlice(), msg_buf, resp_buf);
+    fints_session.resetDialog();
     fints_session.clearPin();
     setError("wimg_fints_fetch: the database changed during the fetch", .{});
     return null;
@@ -3275,6 +3276,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     var imported: u32 = 0;
     var duplicates: u32 = 0;
     var saw_mt940 = false;
+    var cut_short = false;
     var saw_camt = false;
     var pending_count: usize = 0;
     var saw_pending_part = false;
@@ -3403,6 +3405,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
                 account_name,
                 txn_buf,
             );
+            if (resp.truncated or mt940_result.count >= txn_buf.len) cut_short = true;
 
             if (mt940_result.closing_balance_date > balance_date_int) {
                 balance_date_int = mt940_result.closing_balance_date;
@@ -3435,6 +3438,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
                 camt_mod.parseCamtValueDated(resp.camt_data[0..resp.camt_len], account_name, txn_buf)
             else
                 camt_mod.parseCamt(resp.camt_data[0..resp.camt_len], account_name, txn_buf);
+            if (resp.truncated or camt_result.count >= txn_buf.len) cut_short = true;
 
             if (camt_result.closing_balance_date > balance_date_int) {
                 balance_date_int = camt_result.closing_balance_date;
@@ -3475,6 +3479,9 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
         }
 
         const next_touchdown = extractTouchdownToken(&resp, &touchdown_buf);
+        // 3040 says "more to come" but gave no token we can use: the rest of the
+        // range is missing, said in the result instead of a quiet success.
+        if (next_touchdown.len == 0 and resp.hasCode("3040")) cut_short = true;
         if (next_touchdown.len == 0) {
             // CAMT first gave nothing (and the bank didn't ask to resend): MT940 once.
             if (fetch_mode == .camt and camt_short and !saw_camt and fints_session.supports_mt940 and !bank_asks_resend and !used_mt940_fallback) {
@@ -3517,6 +3524,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
         })) |t| preview_len += t.len else |_| {}
         const preview = preview_buf[0..preview_len];
         _ = sendDialogEnd(&fints_session, fints_session.tanSecFuncSlice(), &msg_buf, resp_buf);
+        fints_session.resetDialog(); // the next fetch signs in again (no PIN-less HKKAZ into a closed dialog)
         fints_session.clearPin();
         var result_buf: [4096]u8 = undefined;
         if (bank_asks_resend) return makeLengthPrefixed(bankErrorJsonReq("Bank asks to try again", seen[0..seen_count], preview, &result_buf));
@@ -3585,10 +3593,13 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
 
     // End dialog
     _ = sendDialogEnd(&fints_session, fints_session.tanSecFuncSlice(), &msg_buf, resp_buf);
+    fints_session.resetDialog(); // the next fetch signs in again (no PIN-less HKKAZ into a closed dialog)
     fints_session.clearPin();
 
     var result_buf: [256]u8 = undefined;
-    const result_json = std.fmt.bufPrint(&result_buf, "{{\"imported\":{d},\"duplicates\":{d},\"pending\":{d}}}", .{ imported, duplicates, pending_count }) catch return null;
+    // "truncated": part of a page didn't fit and wasn't imported (a fetch of a
+    // shorter range gets it). Said instead of hidden.
+    const result_json = std.fmt.bufPrint(&result_buf, "{{\"imported\":{d},\"duplicates\":{d},\"pending\":{d},\"truncated\":{}}}", .{ imported, duplicates, pending_count, cut_short }) catch return null;
     return makeLengthPrefixed(result_json);
 }
 
@@ -4149,4 +4160,17 @@ test "practice: real database, sync and bank all refused" {
 extern "c" fn mkdtemp(template: [*:0]u8) ?[*:0]u8;
 fn practice_test_mkdtemp(t: [*:0]u8) ?[*:0]u8 {
     return mkdtemp(t);
+}
+
+test "extractTouchdownToken keeps a structured token with colons whole" {
+    var resp = fints_mod.ParsedResponse.init();
+    resp.code_count = 1;
+    @memcpy(resp.codes[0].code[0..4], "3040");
+    const tok_in = "2026-11-16-12.30?:45.123";
+    @memcpy(resp.codes[0].parameter[0..tok_in.len], tok_in);
+    resp.codes[0].parameter_len = tok_in.len;
+    resp.codes[0].text_len = 0;
+
+    var out: [64]u8 = undefined;
+    try std.testing.expectEqualStrings(tok_in, extractTouchdownToken(&resp, &out));
 }

@@ -36,8 +36,10 @@ pub fn parseMt940(data: []const u8, account: []const u8, out: []Transaction) Mt9
     var desc_len: usize = 0;
     var in_field_86 = false;
 
-    var normalized_buf: [65536]u8 = undefined;
-    const input = normalizeMt940Input(data, &normalized_buf);
+    // Static (a 64 KB stack copy cut longer statements). Callers parse one
+    // statement at a time (libwimg's lock; FinTS one bank call at a time).
+    const input = normalizeMt940Input(data, &normalized_store);
+    if (input.len < data.len) result.errors += 1;
 
     var pos: usize = 0;
     while (nextLine(input, &pos)) |raw_line| {
@@ -52,6 +54,10 @@ pub fn parseMt940(data: []const u8, account: []const u8, out: []Transaction) Mt9
                 pending_txn = null;
                 in_field_86 = false;
                 desc_len = 0;
+            } else if (pending_txn != null and !std.mem.startsWith(u8, line, ":86:")) {
+                // :86: is optional: a :61: without it still gets its id and account.
+                finalizeTxnDescription(pending_txn, "", account);
+                pending_txn = null;
             }
 
             if (std.mem.startsWith(u8, line, ":60F:") or std.mem.startsWith(u8, line, ":60M:")) {
@@ -103,6 +109,8 @@ pub fn parseMt940(data: []const u8, account: []const u8, out: []Transaction) Mt9
     // Finalize last transaction if :86: was the last field
     if (in_field_86) {
         finalizeTxnDescription(pending_txn, desc_buf[0..desc_len], account);
+    } else if (pending_txn != null) {
+        finalizeTxnDescription(pending_txn, "", account);
     }
 
     return result;
@@ -203,6 +211,7 @@ fn parseGermanAmount(s: []const u8) ?i64 {
             frac = frac * 10 + (c - '0');
             frac_digits += 1;
         } else {
+            if (whole >= 1_000_000_000_000) return null; // no real amount; would overflow
             whole = whole * 10 + (c - '0');
         }
     }
@@ -422,6 +431,8 @@ fn isDigit(c: u8) bool {
 fn isAlpha(c: u8) bool {
     return (c >= 'A' and c <= 'Z') or (c >= 'a' and c <= 'z');
 }
+
+var normalized_store: [4 * 1024 * 1024]u8 = undefined;
 
 fn nextLine(data: []const u8, pos: *usize) ?[]const u8 {
     if (pos.* >= data.len) return null;
@@ -709,4 +720,38 @@ test "the payer's name from ?32/?33 goes in front; the id stays the text's" {
     var p: [1]Transaction = undefined;
     _ = parseMt940(plain, "Comdirect", &p);
     try std.testing.expectEqualStrings(&p[0].id, &txns[1].id);
+}
+
+test "a :61: without :86: still gets an id and the account" {
+    const data =
+        \\:20:STARTUMS
+        \\:25:20041133/1234567890
+        \\:60F:C260301EUR100,00
+        \\:61:2603010301D12,50NMSC
+        \\:61:2603020302D7,00NMSC
+        \\:86:?00KARTENZAHLUNG?20SVWZ+BAECKER
+        \\:62F:C260302EUR80,50
+    ;
+    var out: [4]Transaction = undefined;
+    const r = parseMt940(data, "Giro", &out);
+    try std.testing.expectEqual(@as(usize, 2), r.count);
+    try std.testing.expectEqualStrings("Giro", out[0].accountSlice());
+    try std.testing.expect(!std.mem.eql(u8, &out[0].id, &out[1].id));
+}
+
+test "a statement over 64 KB with @@ line marks is read whole" {
+    var buf: [140 * 1024]u8 = undefined;
+    var pos: usize = 0;
+    const head = ":20:STARTUMS@@:25:20041133/1234567890@@:60F:C260301EUR100,00@@";
+    @memcpy(buf[pos .. pos + head.len], head);
+    pos += head.len;
+    var n: usize = 0;
+    while (pos + 200 < buf.len) : (n += 1) {
+        const line = std.fmt.bufPrint(buf[pos..], ":61:2603010301D1,{d:0>2}NMSC@@:86:?00KARTENZAHLUNG?20SVWZ+SHOP {d}@@", .{ n % 100, n }) catch unreachable;
+        pos += line.len;
+    }
+    var out: [3000]Transaction = undefined;
+    const r = parseMt940(buf[0..pos], "Giro", &out);
+    try std.testing.expectEqual(n, r.count);
+    try std.testing.expectEqual(@as(u32, 0), r.errors);
 }

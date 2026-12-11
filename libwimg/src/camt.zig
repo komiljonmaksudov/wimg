@@ -115,12 +115,20 @@ fn extractClosingBalance(data: []const u8, result: *CamtResult) void {
 }
 
 fn findBalStart(data: []const u8, from: usize) ?usize {
-    const direct = std.mem.indexOfPos(u8, data, from, "<Bal>");
-    const with_attrs = std.mem.indexOfPos(u8, data, from, "<Bal ");
-    return switch (direct != null and with_attrs != null) {
-        true => @min(direct.?, with_attrs.?),
-        false => direct orelse with_attrs,
-    };
+    return findTagStart(data, from, "<Bal");
+}
+
+/// Next `<name>` or `<name ...>` from `from`. One scan: searching both forms
+/// separately read to the end of the document for the one that never occurs,
+/// once per entry (16 s for 3,000 bookings on a phone-sized build).
+fn findTagStart(data: []const u8, from: usize, open: []const u8) ?usize {
+    var pos = from;
+    while (std.mem.indexOfPos(u8, data, pos, open)) |at| {
+        const next = at + open.len;
+        if (next < data.len and (data[next] == '>' or data[next] == ' ')) return at;
+        pos = next;
+    }
+    return null;
 }
 
 fn parseEntry(entry: []const u8, account: []const u8, out_txn: *Transaction, pending: bool, report_date: ?[]const u8, value_date: bool) bool {
@@ -334,12 +342,7 @@ fn extractAllUstrd(entry: []const u8, out_buf: *[512]u8) []const u8 {
 }
 
 fn findEntryStart(data: []const u8, from: usize) ?usize {
-    const direct = std.mem.indexOfPos(u8, data, from, "<Ntry>");
-    const with_attrs = std.mem.indexOfPos(u8, data, from, "<Ntry ");
-    return switch (direct != null and with_attrs != null) {
-        true => @min(direct.?, with_attrs.?),
-        false => direct orelse with_attrs,
-    };
+    return findTagStart(data, from, "<Ntry");
 }
 
 fn extractTagText(haystack: []const u8, tag_name: []const u8) ?[]const u8 {
@@ -459,6 +462,7 @@ fn parseIsoAmount(raw: []const u8) ?i64 {
         if (ch < '0' or ch > '9') return null;
         const digit: i64 = @intCast(ch - '0');
         if (!seen_sep) {
+            if (whole >= 1_000_000_000_000) return null; // no real amount; would overflow
             whole = whole * 10 + digit;
         } else if (frac_digits < 2) {
             frac = frac * 10 + digit;

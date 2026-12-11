@@ -87,7 +87,7 @@ statements as MT940 or CAMT, paging) runs on the phone, with no server and no
 database. You can use it without the rest of wimg:
 
 ```sh
-zig fetch --save git+https://github.com/komiljonmaksudov/wimg#main   # or a tag from v1.0.7 on
+zig fetch --save=wimg git+https://github.com/komiljonmaksudov/wimg#main   # or a tag from v1.0.7 on
 ```
 
 ```zig
