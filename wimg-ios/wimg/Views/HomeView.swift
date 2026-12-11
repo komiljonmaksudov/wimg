@@ -144,6 +144,23 @@ struct HomeView: View {
 
     /// Sparquote, hidden while it would mislead: income must cover spending
     /// and be at least 10 % of the previous range's.
+    /// The bank's balance for the account(s) shown, nil until every one has one.
+    private var balance: Double? {
+        let a = accounts.filter { selectedAccount == nil ? !$0.isHidden : $0.id == selectedAccount }
+        guard !a.isEmpty, a.allSatisfy({ $0.balance != nil }) else { return nil }
+        return a.reduce(0) { $0 + ($1.balance ?? 0) }
+    }
+
+    /// The third number of the current period: what is really in the account,
+    /// once the bank told us. Without a bank balance the Sparquote, as before.
+    @ViewBuilder private var balanceOrQuote: some View {
+        if let balance {
+            BandStat(label: L("Kontostand"), value: amountText(balance, showPlus: false), color: .white)
+        } else {
+            BandStat(label: L("Sparquote"), value: quote.map { "\($0) %" } ?? "–", color: .white)
+        }
+    }
+
     private var quote: Int? {
         guard let s = data?.summary, !overdue else { return nil }
         let income = s.income, spent = abs(s.expenses)
@@ -260,12 +277,12 @@ struct HomeView: View {
             } else if let p = periodInfo, p.isCurrent, salaryMode {
                 BandStat(label: L("Gehalt %s", PeriodLabels.dotted(p.from)), value: amountText(p.salary ?? income), color: Wimg.bandPos)
                 BandStat(label: L("Seitdem ausgegeben"), value: amountText(-spent), color: .white)
-                BandStat(label: L("Sparquote"), value: quote.map { "\($0) %" } ?? "–", color: .white)
+                balanceOrQuote
             } else {
                 BandStat(label: L("Einnahmen"), value: amountText(income), color: Wimg.bandPos)
                 BandStat(label: L("Ausgaben"), value: amountText(-spent), color: .white)
                 if selection.isCurrent {
-                    BandStat(label: L("Sparquote"), value: quote.map { "\($0) %" } ?? "–", color: .white)
+                    balanceOrQuote
                 } else {
                     BandStat(label: L("Ausgaben/Tag"), value: amountText(spent / Double(max(selection.daysIn, 1)), showPlus: false), color: .white)
                 }
@@ -590,10 +607,14 @@ private struct CategoryShareRow: View {
                         Capsule().fill(Wimg.categoryBar(cat.id)).frame(width: CGFloat(min(max(pct * 2, 4), 180)), height: 4)
                         Text("\(pct) %").wimgStyle(WimgType.caption).foregroundStyle(Wimg.text2)
                         Spacer(minLength: 0)
-                        if let change {
+                        // Ten times as much or more: the period before had next to
+                        // nothing here, a percentage says nothing ("▲ 999 %").
+                        if let change, change > 900 {
+                            Text(L("neu")).font(WimgFont.font(.manrope, .bold, 12)).foregroundStyle(Wimg.text2).fixedSize()
+                        } else if let change {
                             HStack(spacing: 2) {
                                 Image(systemName: change > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill").font(.system(size: 9))
-                                Text("\(min(abs(change), 999)) %").font(WimgFont.font(.manrope, .bold, 12))
+                                Text("\(abs(change)) %").font(WimgFont.font(.manrope, .bold, 12))
                             }
                             .foregroundStyle(change > 0 ? Wimg.danger : Wimg.pos)
                             .fixedSize()

@@ -139,6 +139,8 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
     var compare by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(HomeCompare.PREV) }
     var accounts by remember { mutableStateOf(LibWimg.ifFree { LibWimg.getAccounts() }.orEmpty()) }
     LaunchedEffect(com.wimg.app.ui.components.Changes.version) { accounts = withContext(Dispatchers.IO) { LibWimg.getAccounts() } }
+    // The bank's balance for the account(s) shown, null until every one has one.
+    val balance = balanceOf(accounts.filter { if (selectedAccount == null) !it.isHidden else it.id == selectedAccount })
     // Gehaltsmonat: salary or "Fester Tag" periods replace calendar months.
     val periods = com.wimg.app.ui.components.rememberPeriods()
     var periodIdx by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
@@ -283,7 +285,7 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
     BandScreen(
         band = {
             if (period != null) {
-                PeriodBand(periods, period, prevPeriod, s, d, openRecurring)
+                PeriodBand(periods, period, prevPeriod, s, d, balance, openRecurring)
                 if (period.current) FreshnessLine()
                 return@BandScreen
             }
@@ -332,7 +334,7 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
                 BandStat(L("Einnahmen"), amountText(income), Wimg.colors.bandPos, Modifier.weight(1f))
                 BandStat(L("Ausgaben"), amountText(-spent), Color.White, Modifier.weight(1f))
                 // Current month: the ring holds the squirrel, the Sparquote moves here.
-                if (isCurrent) BandStat(L("Sparquote"), quote?.let { "$it %" } ?: "–", Color.White, Modifier.weight(1f))
+                if (isCurrent) BalanceOrQuote(balance, quote, Modifier.weight(1f))
                 else BandStat(L("Ausgaben/Tag"), amountText(spent / daysCounted.coerceAtLeast(1), showPlus = false), Color.White, Modifier.weight(1f))
             }
             if (isCurrent) FreshnessLine()
@@ -487,6 +489,17 @@ private fun BandStat(label: String, value: String, color: Color, modifier: Modif
     }
 }
 
+/**
+ * The third number of the current period: what is really in the account, once
+ * the bank told us (what's "noch verfügbar" says nothing about it). Without a
+ * bank balance the Sparquote, as before; Rückblick shows it for closed periods.
+ */
+@Composable
+private fun BalanceOrQuote(balance: Double?, quote: Int?, modifier: Modifier) {
+    if (balance != null) BandStat(L("Kontostand"), amountText(balance, showPlus = false), Color.White, modifier)
+    else BandStat(L("Sparquote"), quote?.let { "$it %" } ?: "–", Color.White, modifier)
+}
+
 @Composable
 private fun SavingsRing(percent: Int) {
     val c = Wimg.colors
@@ -562,11 +575,15 @@ private fun CategoryRow(cat: CategoryBreakdown, total: Double, previous: Categor
                     if (previous != null && previous.amount > 0.004) {
                         val prev = previous.amount
                         val change = ((abs(cat.amount) - prev) / prev * 100).roundToInt()
-                        if (change != 0) {
+                        // Ten times as much or more: the period before had next to nothing
+                        // here, a percentage says nothing ("▲ 999 %"). Just "neu".
+                        if (change > 900) {
+                            Text(L("neu"), style = WimgType.caption.copy(fontFamily = WimgType.chip.fontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = c.text2)
+                        } else if (change != 0) {
                             val up = change > 0
                             val color = if (up) c.danger else c.pos
                             Icon(if (up) Icons.Outlined.ArrowDropUp else Icons.Outlined.ArrowDropDown, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-                            Text("${abs(change).coerceAtMost(999)} %", style = WimgType.caption.copy(fontFamily = WimgType.chip.fontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = color)
+                            Text("${abs(change)} %", style = WimgType.caption.copy(fontFamily = WimgType.chip.fontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = color)
                         }
                     }
                 }
@@ -755,6 +772,7 @@ private fun PeriodBand(
     prevPeriod: com.wimg.app.models.PeriodInfo?,
     s: MonthlySummary?,
     d: HomeData?,
+    balance: Double?,
     openRecurring: (String) -> Unit,
 ) {
     val previous = d?.previous
@@ -842,13 +860,13 @@ private fun PeriodBand(
             p.current && periods.isSalary -> {
                 BandStat(L("Gehalt %s", L2.dotted(p.from)), amountText(p.salary ?: income), c.bandPos, Modifier.weight(1f))
                 BandStat(L("Seitdem ausgegeben"), amountText(-spent), Color.White, Modifier.weight(1f))
-                // The ring holds the squirrel; the Sparquote moves into this row.
-                BandStat(L("Sparquote"), quote?.let { "$it %" } ?: "–", Color.White, Modifier.weight(1f))
+                // The ring holds the squirrel; the balance (or the Sparquote) is in this row.
+                BalanceOrQuote(balance, quote, Modifier.weight(1f))
             }
             else -> {
                 BandStat(L("Einnahmen"), amountText(income), c.bandPos, Modifier.weight(1f))
                 BandStat(L("Ausgaben"), amountText(-spent), Color.White, Modifier.weight(1f))
-                if (p.current) BandStat(L("Sparquote"), quote?.let { "$it %" } ?: "–", Color.White, Modifier.weight(1f))
+                if (p.current) BalanceOrQuote(balance, quote, Modifier.weight(1f))
                 else BandStat(L("Ausgaben/Tag"), amountText(spent / daysIn.coerceAtLeast(1), showPlus = false), Color.White, Modifier.weight(1f))
             }
         }

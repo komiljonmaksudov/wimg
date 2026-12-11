@@ -264,6 +264,7 @@ export const en: Record<string, string> = {
   "Nein. wimg ist kostenlos, ohne Werbung, und der Quellcode ist offen auf GitHub.": "No. wimg is free, without ads, and the source code is open on GitHub.",
   "Nein. wimg verschlüsselt alles auf deinem Gerät, bevor es zum Server geht. Ohne deinen Sync-Schlüssel sind die Daten dort unlesbar. Ausnahme: Verbindest du Claude oder einen anderen KI-Assistenten per MCP, entschlüsselt der Server deine Daten für diese Anfrage mit deinem Schlüssel.": "No. wimg encrypts everything on your device before it goes to the server. Without your sync key the data there is unreadable. Exception: if you connect Claude or another AI assistant via MCP, the server decrypts your data with your key for that request.",
   "Neu": "New",
+  neu: "new",
   "Neuigkeiten": "What's new",
   "Nicht dabei? Unter „Problem melden“ kannst du fragen. Das ist öffentlich auf GitHub, schreib also keine Kontodaten hinein.": "Not listed? You can ask under “Report a problem”. That's public on GitHub, so don't include account details.",
   "Nicht erreichbar": "Not reachable",
