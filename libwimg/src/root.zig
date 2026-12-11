@@ -2462,6 +2462,7 @@ fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     }
     if (!fintsEnter("wimg_fints_connect")) return null;
     defer fintsLeave();
+    fints_tan_answer_len = 0; // a new session: nothing kept from an old TAN answer
     const json = data[0..len];
 
     // Own copies: the values are used again after network requests (retry).
@@ -2625,7 +2626,9 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     }
 
     var msg_buf: [8192]u8 = undefined;
-    var resp_buf: [65536]u8 = undefined;
+    // Static and large: the answer may be the whole statement (kept for the fetch).
+    const resp_buf = &fints_fetch_resp_store;
+    fints_tan_answer_len = 0;
     var tan_payload = tan;
     const decoupled_start = fints_session.decoupled;
     const max_polls: u8 = if (fints_session.decoupled_max_poll_number > 0) fints_session.decoupled_max_poll_number else 10;
@@ -2653,7 +2656,7 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
             std.heap.page_allocator,
             fints_session.urlSlice(),
             msg_buf[0..msg_len],
-            &resp_buf,
+            resp_buf,
         ) catch {
             setError("wimg_fints_send_tan: HTTP request failed", .{});
             return null;
@@ -2707,11 +2710,15 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
             return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"TAN rejected\"}");
         }
 
-        // If TAN submit response already contains statement payload, TAN flow is complete.
-        if (resp.mt940_len > 0) {
+        // The TAN answer already carries the statement: the TAN step is done,
+        // and the answer is kept for the next fetch (asking again would only
+        // bring another TAN question at banks that want one per request).
+        const has_statement = resp.mt940_len > 0 or resp.camt_len > 0;
+        if (has_statement) {
             fints_session.has_pending_tan = false;
             fints_session.challenge_len = 0;
             fints_session.challenge_hhduc_len = 0;
+            fints_tan_answer_len = resp_len;
         }
 
         // Decoupled status: 3956 = not approved yet (the HITAN of a status reply
@@ -2719,7 +2726,7 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
         const approval_pending = decoupled_start and resp.hasCode("3956");
 
         // Some flows return another TAN/challenge step.
-        if ((fints_session.has_pending_tan or approval_pending) and resp.mt940_len == 0) {
+        if ((fints_session.has_pending_tan or approval_pending) and !has_statement) {
             var result_buf: [16384]u8 = undefined;
             const challenge = fints_session.challenge[0..fints_session.challenge_len];
 
@@ -2804,6 +2811,11 @@ var fints_txn_store: [2000]Transaction = undefined;
 /// Opens a new authenticated dialog, sends HKKAZ, parses MT940, inserts transactions.
 /// Returns length-prefixed JSON: {"imported":N,"duplicates":N} or {"status":"tan_required",...}
 var fints_fetch_resp_store: [4 * 1024 * 1024]u8 = undefined;
+/// A TAN answer that already carried the statement (banks that want a TAN per
+/// statement request answer the TAN with it). Kept in `fints_fetch_resp_store`
+/// for the next `wimg_fints_fetch`, which reads it instead of asking again (and
+/// getting another TAN question). 0 = none.
+var fints_tan_answer_len: usize = 0;
 
 /// "YYYYMMDD" minus n days, written into out. Null if `date` isn't a date.
 fn daysBefore(date: []const u8, n: i64, out: *[8]u8) ?[]const u8 {
@@ -3066,6 +3078,9 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     }
     if (!fintsEnter("wimg_fints_fetch")) return null;
     defer fintsLeave();
+    // A kept TAN answer belongs to the open dialog; signing in again would
+    // overwrite its bytes (same store).
+    if (!fints_session.has_active_dialog) fints_tan_answer_len = 0;
     var database = global_db orelse {
         setError("wimg_fints_fetch: database not initialized", .{});
         return null;
@@ -3342,7 +3357,14 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
             dbg.print("[FinTS Zig] fetch touchdown='{s}'\n", .{touchdown});
         }
 
-        const resp_len = fints_http_mod.sendFintsMessage(
+        // First page answered already with the TAN (wimg_fints_send_tan): read
+        // that instead of asking again. It's in resp_buf (same static store).
+        const from_tan = fints_tan_answer_len > 0 and touchdown.len == 0;
+        const resp_len = if (from_tan) blk: {
+            const l = fints_tan_answer_len;
+            fints_tan_answer_len = 0;
+            break :blk l;
+        } else fints_http_mod.sendFintsMessage(
             std.heap.page_allocator,
             fints_session.urlSlice(),
             msg_buf[0..msg_len],
@@ -3355,7 +3377,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
 
         resp = fints_mod.ParsedResponse.init();
         fints_mod.parseResponse(&fints_session, resp_buf[0..resp_len], &resp);
-        fints_session.msg_num += 1;
+        if (!from_tan) fints_session.msg_num += 1;
         for (resp.codes[0..resp.code_count]) |c| {
             if (seen_count == seen.len) break;
             seen[seen_count] = .{ .step = if (fetch_mode == .camt) "HKCAZ" else "HKKAZ", .code = c };
@@ -4173,4 +4195,56 @@ test "extractTouchdownToken keeps a structured token with colons whole" {
 
     var out: [64]u8 = undefined;
     try std.testing.expectEqualStrings(tok_in, extractTouchdownToken(&resp, &out));
+}
+
+const TanAnswerBank = struct {
+    var asked_statement: bool = false;
+    var calls: u32 = 0;
+    const mt940 = ":20:STARTUMS\r\n:25:20041177/1234567\r\n:28C:0\r\n:60F:C261201EUR100,00\r\n" ++
+        ":61:2612050512D12,50NMSC\r\n:86:?00KARTENZAHLUNG?20SVWZ+BAECKER MUSTERMANN\r\n:62F:C261205EUR87,50\r\n-";
+    const with_statement = "HNHBK:1:3+000000000000+300+DLG1+2'HIRMG:2:2+0010::Nachricht entgegengenommen.'" ++
+        "HIRMS:3:2:4+0020::Auftrag ausgefuehrt.'HIKAZ:4:5:4+@" ++ std.fmt.comptimePrint("{d}", .{mt940.len}) ++ "@" ++ mt940 ++ "'HNHBS:5:1+2'";
+    const ok = "HNHBK:1:3+000000000000+300+DLG1+3'HIRMG:2:2+0100::Dialog beendet.'HNHBS:3:1+3'";
+
+    fn post(_: [*]const u8, _: u32, body: [*]const u8, body_len: u32, out: [*]u8, out_len: u32) callconv(.c) i32 {
+        calls += 1;
+        var req: [16384]u8 = undefined;
+        const n = std.base64.standard.Decoder.calcSizeForSlice(body[0..body_len]) catch return -1;
+        std.base64.standard.Decoder.decode(req[0..n], body[0..body_len]) catch return -1;
+        if (std.mem.indexOf(u8, req[0..n], "HKKAZ:") != null or std.mem.indexOf(u8, req[0..n], "HKCAZ:") != null) asked_statement = true;
+        // The first call is the TAN: it brings the statement along.
+        const answer: []const u8 = if (calls == 1) with_statement else ok;
+        const enc = std.base64.standard.Encoder;
+        if (enc.calcSize(answer.len) > out_len) return -1;
+        return @intCast(enc.encode(out[0..out_len], answer).len);
+    }
+};
+
+test "a statement that came with the TAN answer is imported without asking again" {
+    try std.testing.expectEqual(@as(i32, 0), wimg_init(":memory:"));
+    defer wimg_close();
+    fints_http_mod.setCallback(TanAnswerBank.post);
+    TanAnswerBank.calls = 0;
+    TanAnswerBank.asked_statement = false;
+
+    // A dialog waiting for the TAN of a statement request.
+    fints_session = fints_mod.FintsSession.init("20041177", "https://bank.example/fints", "kunde", "12345");
+    @memcpy(fints_session.challenge_ref[0..4], "REF1");
+    fints_session.challenge_ref_len = 4;
+    fints_session.has_pending_tan = true;
+
+    const tan_json = "{\"tan\":\"123456\"}";
+    const r1 = wimg_fints_send_tan(tan_json.ptr, tan_json.len) orelse return error.SendTanFailed;
+    const n1 = std.mem.readInt(u32, r1[0..4], .little);
+    try std.testing.expect(std.mem.indexOf(u8, r1[4 .. 4 + n1], "\"ok\"") != null);
+    wimg_free(r1, n1 + 4);
+
+    const fetch_json = "{\"from\":\"2026-12-01\",\"to\":\"2026-12-10\",\"format\":\"mt940\"}";
+    const r2 = wimg_fints_fetch(fetch_json.ptr, fetch_json.len) orelse return error.FetchFailed;
+    const n2 = std.mem.readInt(u32, r2[0..4], .little);
+    const out = r2[4 .. 4 + n2];
+    try std.testing.expect(std.mem.indexOf(u8, out, "\"imported\":1") != null);
+    wimg_free(r2, n2 + 4);
+    // The bank was never asked for the statement a second time.
+    try std.testing.expect(!TanAnswerBank.asked_statement);
 }
