@@ -13,11 +13,40 @@ final class LibWimg {
     /// libwimg uses a process-wide fixed-buffer allocator; `wimg_free` resets the entire arena.
     /// Any concurrent FFI call can invalidate pointers returned to another thread — serialize access.
     private static let abiLock = NSRecursiveLock()
+    /// Who holds abiLock and how often (NSRecursiveLock can't say): a bank call
+    /// gives it back while it waits on the bank (`releaseForBank`).
+    nonisolated(unsafe) private static var abiOwner: pthread_t?
+    nonisolated(unsafe) private static var abiDepth = 0
 
     private static func withWimgAbi<R>(_ body: () throws -> R) rethrows -> R {
         abiLock.lock()
-        defer { abiLock.unlock() }
+        abiOwner = pthread_self()
+        abiDepth += 1
+        defer {
+            abiDepth -= 1
+            if abiDepth == 0 { abiOwner = nil }
+            abiLock.unlock()
+        }
         return try body()
+    }
+
+    /// Called by libwimg while a bank call waits on the network or on app
+    /// approval: every hold of this thread is given up, so pages don't wait for
+    /// the bank. Returns how many to take back (0: this thread held none).
+    private static let releaseForBank: @convention(c) () -> UInt32 = {
+        guard let owner = LibWimg.abiOwner, pthread_equal(owner, pthread_self()) != 0 else { return 0 }
+        let n = LibWimg.abiDepth
+        LibWimg.abiDepth = 0
+        LibWimg.abiOwner = nil
+        for _ in 0..<n { LibWimg.abiLock.unlock() }
+        return UInt32(n)
+    }
+
+    private static let reacquireForBank: @convention(c) (UInt32) -> Void = { n in
+        guard n > 0 else { return }
+        for _ in 0..<n { LibWimg.abiLock.lock() }
+        LibWimg.abiOwner = pthread_self()
+        LibWimg.abiDepth = Int(n)
     }
 
     // MARK: - Lifecycle
@@ -33,6 +62,7 @@ final class LibWimg {
             }
             isInitialized = true
 
+            wimg_set_lock_callbacks(releaseForBank, reacquireForBank)
             // Set HTTP callback for FinTS (uses URLSession for native TLS)
             wimg_set_http_callback { url, urlLen, body, bodyLen, outBuf, outBufLen in
             guard let url, let body, let outBuf else {

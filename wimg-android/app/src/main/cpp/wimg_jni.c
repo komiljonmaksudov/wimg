@@ -59,6 +59,9 @@ typedef int32_t (*wimg_http_callback_t)(const uint8_t *url, uint32_t url_len,
                                         const uint8_t *body, uint32_t body_len,
                                         uint8_t *out, uint32_t out_len);
 extern void wimg_set_http_callback(wimg_http_callback_t callback);
+typedef uint32_t (*wimg_release_fn)(void);
+typedef void (*wimg_reacquire_fn)(uint32_t token);
+extern void wimg_set_lock_callbacks(wimg_release_fn release, wimg_reacquire_fn reacquire);
 extern const uint8_t *wimg_fints_connect(const uint8_t *data, uint32_t len);
 extern const uint8_t *wimg_fints_send_tan(const uint8_t *data, uint32_t len);
 extern const uint8_t *wimg_fints_fetch(const uint8_t *data, uint32_t len);
@@ -487,8 +490,43 @@ static int32_t jni_http_callback(const uint8_t *url, uint32_t url_len,
     return written;
 }
 
+// LibWimg's lock, handed back by bank calls during network waits. They run on the
+// calling Java thread, so its JNIEnv is there (no attaching needed).
+static jobject g_lock_obj = NULL;
+static jmethodID g_release_method = NULL;
+static jmethodID g_reacquire_method = NULL;
+
+static JNIEnv *jni_env_here(void) {
+    JNIEnv *env = NULL;
+    if (!g_jvm || (*g_jvm)->GetEnv(g_jvm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return NULL;
+    return env;
+}
+
+static uint32_t jni_release_lock(void) {
+    JNIEnv *env = jni_env_here();
+    if (!env || !g_lock_obj) return 0;
+    return (uint32_t)(*env)->CallIntMethod(env, g_lock_obj, g_release_method);
+}
+
+static void jni_reacquire_lock(uint32_t token) {
+    JNIEnv *env = jni_env_here();
+    if (!env || !g_lock_obj) return;
+    (*env)->CallVoidMethod(env, g_lock_obj, g_reacquire_method, (jint)token);
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeSetLockCallbacks)(JNIEnv *env, jobject obj, jobject lock) {
+    if (g_lock_obj) (*env)->DeleteGlobalRef(env, g_lock_obj);
+    g_lock_obj = (*env)->NewGlobalRef(env, lock);
+    jclass cls = (*env)->GetObjectClass(env, lock);
+    g_release_method = (*env)->GetMethodID(env, cls, "release", "()I");
+    g_reacquire_method = (*env)->GetMethodID(env, cls, "reacquire", "(I)V");
+    wimg_set_lock_callbacks(jni_release_lock, jni_reacquire_lock);
+}
+
 JNIEXPORT void JNICALL JNI_FN(nativeSetHttpCallback)(JNIEnv *env, jobject obj, jobject callback) {
-    if (g_http_callback) (*env)->DeleteGlobalRef(env, g_http_callback);
+    // Set once. A bank request runs without LibWimg's lock while it waits on the
+    // network, so swapping the callback then would free it under that request.
+    if (g_http_callback) return;
     g_http_callback = (*env)->NewGlobalRef(env, callback);
 
     jclass cls = (*env)->GetObjectClass(env, callback);

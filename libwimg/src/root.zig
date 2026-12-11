@@ -62,6 +62,39 @@ var fba = std.heap.FixedBufferAllocator.init(&ret_buf);
 
 // Global database instance
 var global_db: ?Db = null;
+/// Bumped whenever the database is opened or closed. A bank fetch gives libwimg's
+/// lock back during network requests; if the database changed meanwhile (data
+/// reset, practice), it stops instead of writing into the wrong one.
+var db_gen: u32 = 0;
+
+/// One bank call at a time: the session and the bank buffers are shared, and a
+/// call waiting on the network no longer holds the apps' lock.
+var fints_running = std.atomic.Value(bool).init(false);
+
+fn fintsEnter(comptime name: []const u8) bool {
+    if (fints_running.cmpxchgStrong(false, true, .acquire, .monotonic) != null) {
+        setError(name ++ ": another bank request is running", .{});
+        return false;
+    }
+    return true;
+}
+
+fn fintsLeave() void {
+    fints_running.store(false, .release);
+}
+
+/// The fetch's database is gone or was swapped while the lock was given back.
+fn dbChanged(gen: u32) bool {
+    return global_db == null or db_gen != gen;
+}
+
+/// Copies a field out of `jsonExtractString`'s shared ring (other calls reuse it
+/// while a bank call waits on the network). Too long for `buf`: null.
+fn keepField(buf: []u8, s: []const u8) ?[]const u8 {
+    if (s.len > buf.len) return null;
+    @memcpy(buf[0..s.len], s);
+    return buf[0..s.len];
+}
 
 // --- C ABI Exports ---
 
@@ -91,6 +124,7 @@ export fn wimg_init(path: [*:0]const u8) i32 {
         global_db.?.close();
     }
 
+    db_gen +%= 1;
     global_db = Db.init(path) catch |err| {
         setError("wimg_init: db.init failed: {s}", .{@errorName(err)});
         return -1;
@@ -1638,6 +1672,7 @@ export fn wimg_close() void {
     if (global_db) |*database| {
         database.close();
         global_db = null;
+        db_gen +%= 1;
     }
 }
 
@@ -2152,6 +2187,7 @@ comptime {
     @export(&wimg_fints_get_tan_media, .{ .name = "wimg_fints_get_tan_media" });
     @export(&wimg_fints_set_tan_medium, .{ .name = "wimg_fints_set_tan_medium" });
     @export(&wimg_set_http_callback, .{ .name = "wimg_set_http_callback" });
+    @export(&wimg_set_lock_callbacks, .{ .name = "wimg_set_lock_callbacks" });
     @export(&wimg_fints_report, .{ .name = "wimg_fints_report" });
 }
 
@@ -2180,6 +2216,12 @@ fn wimg_fints_report(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     writeJsonEscaped(&w, bw.buffered()) catch return null;
     w.writeAll("\"}") catch return null;
     return makeLengthPrefixed(w.buffered());
+}
+
+/// The apps' lock, handed back by bank calls while they wait on the network or
+/// on app approval (fints_http.zig). Unset: bank calls keep the lock throughout.
+fn wimg_set_lock_callbacks(release: ?fints_http_mod.ReleaseFn, reacquire: ?fints_http_mod.ReacquireFn) callconv(.c) void {
+    fints_http_mod.setLockCallbacks(release, reacquire);
 }
 
 fn wimg_set_http_callback(cb: fints_http_mod.HttpCallback) callconv(.c) void {
@@ -2418,21 +2460,36 @@ fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
         setError("wimg_fints_connect: off in practice", .{});
         return null;
     }
+    if (!fintsEnter("wimg_fints_connect")) return null;
+    defer fintsLeave();
     const json = data[0..len];
 
-    const blz = jsonExtractString(json, "\"blz\"") orelse {
+    // Own copies: the values are used again after network requests (retry).
+    var blz_buf: [64]u8 = undefined;
+    var user_buf: [256]u8 = undefined;
+    var pin_buf: [256]u8 = undefined;
+    var product_buf: [64]u8 = undefined;
+    var kept_buf: [256]u8 = undefined;
+    const blz = keepField(&blz_buf, jsonExtractString(json, "\"blz\"") orelse "") orelse "";
+    if (blz.len == 0) {
         setError("wimg_fints_connect: missing blz field", .{});
         return null;
-    };
-    const user = jsonExtractString(json, "\"user\"") orelse {
+    }
+    const user = keepField(&user_buf, jsonExtractString(json, "\"user\"") orelse {
         setError("wimg_fints_connect: missing user field", .{});
         return null;
-    };
-    const pin = jsonExtractString(json, "\"pin\"") orelse {
-        setError("wimg_fints_connect: missing pin field", .{});
+    }) orelse {
+        setError("wimg_fints_connect: user field too long", .{});
         return null;
     };
-    const product = jsonExtractString(json, "\"product\"") orelse "F7C4049477F6136957A46EC28";
+    const pin = keepField(&pin_buf, jsonExtractString(json, "\"pin\"") orelse {
+        setError("wimg_fints_connect: missing pin field", .{});
+        return null;
+    }) orelse {
+        setError("wimg_fints_connect: pin field too long", .{});
+        return null;
+    };
+    const product = keepField(&product_buf, jsonExtractString(json, "\"product\"") orelse "F7C4049477F6136957A46EC28") orelse "F7C4049477F6136957A46EC28";
 
     // Look up bank
     const bank = banks_mod.findByBlz(blz) orelse {
@@ -2456,7 +2513,7 @@ fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     // the bank refuses that id, once more with a fresh sync.
     var msg_buf: [8192]u8 = undefined;
     var resp_buf: [65536]u8 = undefined;
-    const kept_id = jsonExtractString(json, "\"system_id\"") orelse "";
+    const kept_id = keepField(&kept_buf, jsonExtractString(json, "\"system_id\"") orelse "") orelse "";
     var use_kept = kept_id.len > 1 and kept_id.len <= fints_session.system_id.len;
     var sync_resp = fints_mod.ParsedResponse.init();
     var attempt: u8 = 0;
@@ -2549,9 +2606,15 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
         setError("wimg_fints_send_tan: off in practice", .{});
         return null;
     }
+    if (!fintsEnter("wimg_fints_send_tan")) return null;
+    defer fintsLeave();
     const json = data[0..len];
-    const tan = jsonExtractString(json, "\"tan\"") orelse {
+    var tan_buf: [256]u8 = undefined;
+    const tan = keepField(&tan_buf, jsonExtractString(json, "\"tan\"") orelse {
         setError("wimg_fints_send_tan: missing tan field", .{});
+        return null;
+    }) orelse {
+        setError("wimg_fints_send_tan: tan field too long", .{});
         return null;
     };
     if (fints_session.challenge_ref_len == 0) {
@@ -2693,8 +2756,11 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
                 poll_count += 1;
                 waited_secs += wait_secs;
                 if (wait_secs > 0) {
+                    // Waiting for approval in the banking app: other pages may read meanwhile.
                     var ts: std.c.timespec = .{ .sec = @intCast(wait_secs), .nsec = 0 };
+                    const token = fints_http_mod.releaseLock();
                     _ = std.c.nanosleep(&ts, null);
+                    fints_http_mod.reacquireLock(token);
                 }
                 tan_payload = "";
                 continue;
@@ -2982,19 +3048,34 @@ test "sign-in: only a refused login counts as a wrong PIN" {
     try std.testing.expect(isLoginRejected(&resp));
 }
 
+/// The database was closed or swapped while a fetch waited on the bank: close
+/// the dialog, wipe the PIN, write nothing. The error is set last because the
+/// dialog end hands the lock back (another call may set its own error meanwhile).
+fn fetchAbandoned(msg_buf: *[8192]u8, resp_buf: []u8) ?[*]const u8 {
+    sendDialogEnd(&fints_session, fints_session.tanSecFuncSlice(), msg_buf, resp_buf);
+    fints_session.clearPin();
+    setError("wimg_fints_fetch: the database changed during the fetch", .{});
+    return null;
+}
+
 fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     if (practice.active()) {
         setError("wimg_fints_fetch: off in practice", .{});
         return null;
     }
+    if (!fintsEnter("wimg_fints_fetch")) return null;
+    defer fintsLeave();
     var database = global_db orelse {
         setError("wimg_fints_fetch: database not initialized", .{});
         return null;
     };
+    const gen = db_gen;
 
     const json = data[0..len];
-    const from_raw = jsonExtractString(json, "\"from\"") orelse "";
-    const to_raw = jsonExtractString(json, "\"to\"") orelse "";
+    var from_keep: [32]u8 = undefined;
+    var to_keep: [32]u8 = undefined;
+    const from_raw = keepField(&from_keep, jsonExtractString(json, "\"from\"") orelse "") orelse "";
+    const to_raw = keepField(&to_keep, jsonExtractString(json, "\"to\"") orelse "") orelse "";
 
     // Convert YYYY-MM-DD to YYYYMMDD for FinTS
     var from_buf: [8]u8 = undefined;
@@ -3216,6 +3297,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     // here (small answer, under the 64 KB CAMT buffer); twins are skipped below.
     var camt_from_buf: [8]u8 = undefined;
     var latest_buf: [8]u8 = undefined;
+    if (dbChanged(gen)) return fetchAbandoned(&msg_buf, resp_buf);
     if (camt_short) {
         if (database.latestBookingDate(account_name)) |latest| {
             const latest_str = std.fmt.bufPrint(&latest_buf, "{d:0>8}", .{latest}) catch "";
@@ -3340,6 +3422,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
                 });
             }
 
+            if (dbChanged(gen)) return fetchAbandoned(&msg_buf, resp_buf);
             const applied = import_mod.apply(&database, txn_buf[0..mt940_result.count], .same_id, &.{});
             imported += applied.imported;
             duplicates += applied.duplicates;
@@ -3373,6 +3456,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
 
             // CAMT next to MT940 history: a booking whose twin (same account, day and
             // amount) is already here is skipped (import.zig, TwinRule.day_and_amount).
+            if (dbChanged(gen)) return fetchAbandoned(&msg_buf, resp_buf);
             var twin_scratch: [2000]bool = undefined;
             const applied = import_mod.apply(&database, txn_buf[0..camt_result.count], if (camt_short) .day_and_amount else .same_id, &twin_scratch);
             imported += applied.imported;
@@ -3445,6 +3529,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     dbg.print("[FinTS Zig] fetch hkkaz import result imported={d}, duplicates={d}\n", .{ imported, duplicates });
 
     // Auto-create account entry
+    if (dbChanged(gen)) return fetchAbandoned(&msg_buf, resp_buf);
     database.ensureAccount(account_name, account_name, "#4361ee") catch {};
 
     // As after a CSV import: new bookings may complete a fixed cost or change its price.
@@ -3488,6 +3573,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     }
 
     // Whose account it is: never learn a rule from that name (db.isOwnerWord).
+    if (dbChanged(gen)) return fetchAbandoned(&msg_buf, resp_buf);
     if (fints_session.owner_name_len > 0) database.rememberOwner(fints_session.owner_name[0..fints_session.owner_name_len]);
 
     // The bank answered with statements: its pending list replaces ours (an
@@ -3522,11 +3608,22 @@ fn wimg_fints_get_banks() callconv(.c) ?[*]const u8 {
 /// Returns length-prefixed JSON object:
 /// - success: {"status":"ok","media":[{"name":"...","status":1},...]}
 /// - error:   {"status":"error","message":"..."}
+/// Closes the HKTAB dialog, then puts the result in the return arena. Not the
+/// other way round: the dialog end hands the lock back, and another call's
+/// wimg_free would reset the arena under a pointer already handed out.
+fn endTanMedia(msg_buf: *[8192]u8, resp_buf: []u8, result: []const u8) ?[*]const u8 {
+    sendDialogEnd(&fints_session, fints_session.tanSecFuncSlice(), msg_buf, resp_buf);
+    fints_session.resetDialog();
+    return makeLengthPrefixed(result);
+}
+
 fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8 {
     if (practice.active()) {
         setError("wimg_fints_get_tan_media: off in practice", .{});
         return null;
     }
+    if (!fintsEnter("wimg_fints_get_tan_media")) return null;
+    defer fintsLeave();
     if (!fints_session.tan_medium_required) {
         // Bank does not require TAN medium selection.
         return makeLengthPrefixed("{\"status\":\"ok\",\"media\":[]}");
@@ -3565,15 +3662,12 @@ fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8 {
         return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"TAN-Medien konnten nicht geladen werden\"}");
     }
     // The dialog is closed on every path below; the next fetch opens its own.
-    defer {
-        sendDialogEnd(&fints_session, fints_session.tanSecFuncSlice(), &msg_buf, &resp_buf);
-        fints_session.resetDialog();
-    }
+    // Every path below goes through endTanMedia: closes the dialog, then the result.
 
     // Build and send HKTAB request
     const msg_len = fints_mod.buildFetchTanMedia(&fints_session, &msg_buf) orelse {
         setError("wimg_fints_get_tan_media: failed to build HKTAB message", .{});
-        return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"Failed to build HKTAB message\"}");
+        return endTanMedia(&msg_buf, &resp_buf, "{\"status\":\"error\",\"message\":\"Failed to build HKTAB message\"}");
     };
 
     const resp_len = fints_http_mod.sendFintsMessage(
@@ -3583,7 +3677,7 @@ fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8 {
         &resp_buf,
     ) catch {
         setError("wimg_fints_get_tan_media: HTTP request failed", .{});
-        return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"HKTAB HTTP request failed\"}");
+        return endTanMedia(&msg_buf, &resp_buf, "{\"status\":\"error\",\"message\":\"HKTAB HTTP request failed\"}");
     };
 
     var resp = fints_mod.ParsedResponse.init();
@@ -3596,7 +3690,7 @@ fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8 {
     var json_buf: [3072]u8 = undefined;
     var json_pos: usize = 0;
     const prefix = "{\"status\":\"ok\",\"media\":[";
-    if (prefix.len > json_buf.len) return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"Internal buffer overflow\"}");
+    if (prefix.len > json_buf.len) return endTanMedia(&msg_buf, &resp_buf, "{\"status\":\"error\",\"message\":\"Internal buffer overflow\"}");
     @memcpy(json_buf[json_pos .. json_pos + prefix.len], prefix);
     json_pos += prefix.len;
 
@@ -3622,11 +3716,11 @@ fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8 {
     }
 
     const close = "]}";
-    if (json_pos + close.len > json_buf.len) return makeLengthPrefixed("{\"status\":\"error\",\"message\":\"Internal buffer overflow\"}");
+    if (json_pos + close.len > json_buf.len) return endTanMedia(&msg_buf, &resp_buf, "{\"status\":\"error\",\"message\":\"Internal buffer overflow\"}");
     @memcpy(json_buf[json_pos .. json_pos + close.len], close);
     json_pos += close.len;
 
-    return makeLengthPrefixed(json_buf[0..json_pos]);
+    return endTanMedia(&msg_buf, &resp_buf, json_buf[0..json_pos]);
 }
 
 /// Set the selected TAN medium name in the session.

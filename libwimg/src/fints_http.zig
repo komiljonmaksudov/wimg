@@ -31,6 +31,30 @@ pub fn setCallback(cb: HttpCallback) void {
     http_callback = cb;
 }
 
+/// The apps keep one lock in front of libwimg (every call goes through it). A
+/// bank request or a wait for app approval takes seconds to minutes, so the bank
+/// calls hand the lock back for that time: `release` returns what `reacquire`
+/// needs to take it again (the app's hold count). Unset (tests, the sync
+/// server): nothing happens. Only safe where the caller holds nothing shared:
+/// no slice from `jsonExtractString`'s ring, nothing from the return arena.
+pub const ReleaseFn = *const fn () callconv(.c) u32;
+pub const ReacquireFn = *const fn (u32) callconv(.c) void;
+var release_cb: ?ReleaseFn = null;
+var reacquire_cb: ?ReacquireFn = null;
+
+pub fn setLockCallbacks(release: ?ReleaseFn, reacquire: ?ReacquireFn) void {
+    release_cb = release;
+    reacquire_cb = reacquire;
+}
+
+pub fn releaseLock() u32 {
+    return if (release_cb) |r| r() else 0;
+}
+
+pub fn reacquireLock(token: u32) void {
+    if (reacquire_cb) |a| a(token);
+}
+
 /// Send a FinTS message to the bank server.
 /// The raw FinTS message is Base64-encoded before sending.
 /// The Base64-encoded response is decoded before returning.
@@ -54,14 +78,21 @@ pub fn sendFintsMessage(
             var resp_b64_buf: [5 * 1024 * 1024]u8 = undefined;
             var clean_buf: [5 * 1024 * 1024]u8 = undefined;
         };
-        const resp_b64_len = cb(
-            url.ptr,
-            @intCast(url.len),
-            enc_buf.ptr,
-            @intCast(enc_buf.len),
-            &S.resp_b64_buf,
-            @intCast(S.resp_b64_buf.len),
-        );
+        // The network round trip runs without libwimg's lock (other pages read
+        // meanwhile). enc_buf is from the caller's page allocator, S is used by
+        // bank calls only, and only one bank call runs at a time (root.zig).
+        const resp_b64_len = blk: {
+            const token = releaseLock();
+            defer reacquireLock(token);
+            break :blk cb(
+                url.ptr,
+                @intCast(url.len),
+                enc_buf.ptr,
+                @intCast(enc_buf.len),
+                &S.resp_b64_buf,
+                @intCast(S.resp_b64_buf.len),
+            );
+        };
 
         if (resp_b64_len <= 0) return HttpError.RequestFailed;
         const resp_data = S.resp_b64_buf[0..@intCast(resp_b64_len)];
@@ -122,4 +153,40 @@ test "sendFintsMessage integration with Subsembly" {
     try std.testing.expect(resp_len > 0);
     // Response should start with HNHBK
     try std.testing.expect(std.mem.startsWith(u8, out_buf[0..resp_len], "HNHBK"));
+}
+
+const LockTest = struct {
+    var log: [8]u8 = undefined;
+    var n: usize = 0;
+    var got_token: u32 = 0;
+    fn release() callconv(.c) u32 {
+        log[n] = 'r';
+        n += 1;
+        return 3; // e.g. the app held the lock three times
+    }
+    fn reacquire(t: u32) callconv(.c) void {
+        log[n] = 'a';
+        n += 1;
+        got_token = t;
+    }
+    fn http(_: [*]const u8, _: u32, _: [*]const u8, _: u32, out: [*]u8, _: u32) callconv(.c) i32 {
+        log[n] = 'h';
+        n += 1;
+        @memcpy(out[0..4], "SElB"); // base64 "HIA"
+        return 4;
+    }
+};
+
+test "a bank request gives libwimg's lock back for the network round trip" {
+    setCallback(LockTest.http);
+    defer http_callback = null;
+    setLockCallbacks(LockTest.release, LockTest.reacquire);
+    defer setLockCallbacks(null, null);
+    LockTest.n = 0;
+    var out: [16]u8 = undefined;
+    const len = try sendFintsMessage(std.testing.allocator, "https://bank.example", "HNHBK", &out);
+    try std.testing.expectEqualStrings("HIA", out[0..len]);
+    // Released before the request, taken back after it, with the app's token.
+    try std.testing.expectEqualStrings("rha", LockTest.log[0..LockTest.n]);
+    try std.testing.expectEqual(@as(u32, 3), LockTest.got_token);
 }

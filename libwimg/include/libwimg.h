@@ -245,6 +245,13 @@ typedef int32_t (*wimg_http_callback_t)(
 );
 void wimg_set_http_callback(wimg_http_callback_t callback);
 
+// The app's lock in front of libwimg. Bank calls hand it back while they wait on
+// the network or on app approval, so other calls run meanwhile: release returns
+// what reacquire needs (the app's hold count; 0 = not held). Optional.
+typedef uint32_t (*wimg_release_fn)(void);
+typedef void (*wimg_reacquire_fn)(uint32_t token);
+void wimg_set_lock_callbacks(wimg_release_fn release, wimg_reacquire_fn reacquire);
+
 // Connect to a bank via FinTS 3.0.
 // Input JSON: {"blz":"20041133","user":"...","pin":"...","product":"..."}
 // Returns length-prefixed JSON:

@@ -30,6 +30,8 @@ class WimgApp : Application() {
             LibWimg.initialize(this)
             // Register FinTS HTTP callback (OkHttp for bank HTTPS requests)
             com.wimg.app.bridge.LibWimg.native { WimgJni.nativeSetHttpCallback(FintsHttpCallback()) }
+            // Bank calls give libwimg's lock back while they wait on the bank.
+            com.wimg.app.bridge.LibWimg.native { WimgJni.nativeSetLockCallbacks(com.wimg.app.bridge.LibWimg.BankLock()) }
             com.wimg.app.services.MonthEndWorker.schedule(this)
         } catch (e: Exception) {
             initError = e.message

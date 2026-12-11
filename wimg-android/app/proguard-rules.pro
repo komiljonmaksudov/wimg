@@ -22,6 +22,13 @@
     byte[] execute(java.lang.String, byte[]);
 }
 
+# Also called FROM native: GetMethodID(cls, "release", "()I") and
+# ("reacquire", "(I)V"), libwimg's lock handed back during bank waits.
+-keep class com.wimg.app.bridge.LibWimg$BankLock {
+    int release();
+    void reacquire(int);
+}
+
 # --- WorkManager ------------------------------------------------------------
 # Workers are instantiated reflectively from a class name persisted in
 # WorkManager's own database, so the name has to stay stable across releases.

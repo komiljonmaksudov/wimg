@@ -21,6 +21,16 @@ object LibWimg {
      */
     fun <T> native(block: () -> T): T = lock.withLock(block)
 
+    /**
+     * Called by libwimg (JNI) while a bank call waits on the network or on app
+     * approval: the lock is free meanwhile, so pages don't wait for the bank.
+     * `release` gives up every hold of this thread and says how many to take back.
+     */
+    class BankLock {
+        fun release(): Int = lock.releaseAll()
+        fun reacquire(holds: Int) = lock.reacquire(holds)
+    }
+
     fun fintsFetch(body: String): String? = native { WimgJni.nativeFintsFetch(body) }
 
     /** For reads on the main thread: runs [block] only if libwimg is free right
@@ -266,5 +276,13 @@ internal class WatchedLock {
     fun lockPlain() = inner.lock()
     fun unlockPlain() = inner.unlock()
     fun tryLock() = inner.tryLock()
+    /** All of this thread's holds (0 if it holds none), for a bank call's network wait. */
+    fun releaseAll(): Int {
+        if (!inner.isHeldByCurrentThread) return 0
+        val n = inner.holdCount
+        repeat(n) { inner.unlock() }
+        return n
+    }
+    fun reacquire(holds: Int) = repeat(holds) { inner.lock() }
     fun unlock() = inner.unlock()
 }

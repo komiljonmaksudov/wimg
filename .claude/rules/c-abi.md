@@ -109,6 +109,7 @@ export fn wimg_delete_goal(id: [*]const u8, id_len: u32) i32
 
 // FinTS
 fn wimg_set_http_callback(cb: fints_http_mod.HttpCallback) callconv(.c) void
+fn wimg_set_lock_callbacks(release: ?ReleaseFn, reacquire: ?ReacquireFn) callconv(.c) void  // app lock handed back during bank network waits; one bank call at a time ("another bank request is running")
 fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8         // {"blz","user","pin","product"}
 fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8        // {"tan":"..."}
 fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8           // {"from":"...","to":"..."}

@@ -71,6 +71,8 @@ object WimgJni {
 
     // FinTS
     external fun nativeSetHttpCallback(callback: Any)
+    /** [lock] has `release(): Int` and `reacquire(Int)` (LibWimg.BankLock). */
+    external fun nativeSetLockCallbacks(lock: Any)
     external fun nativeFintsConnect(json: String): String?
     external fun nativeFintsSendTan(json: String): String?
     external fun nativeFintsFetch(json: String): String?
