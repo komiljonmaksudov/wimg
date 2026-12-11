@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.0.6 (2026-12-11)
+
+- fix: Unkategorisiert opens with its list instead of an empty page
+- fix: the App Store lists German as well as English
+- docs: 1.0.6 notes: the tour line goes to both stores
+- feat: "Zeig's mir" on iOS: the same tour on made-up data
+- fix: tour steps read without std.json, so libwimg links on iOS
+- feat: a new tour says hello once in the bar on Übersicht
+- docs: store-only lines in the release notes
+- docs: 1.0.6 notes with the Android tour; android:/ios: lines go to one store only
+- fix: in a tour only the marked spot answers; Start over gives a fresh history
+- feat: "Zeig's mir" on Android: try sorting a merchant on made-up data
+- feat: practice mode, shared demo data and tour steps in libwimg
+- docs: 1.0.6 notes
+- fix: the bank error report names the bank that failed
+- fix: a bank login or PIN with " or \ reaches the bank as typed
+- feat: "Schreib uns" in Über wimg opens your mail app
+- feat: send a bank error report from your own mail app
+- fix: ING signs in, other banks start with 3 months, clearer bank messages
+- fix: a malformed bank reply can no longer overflow the FinTS parser
+- test: fuzz from the parsers' own test inputs, and fuzz FinTS replies
+- fix: imports skip impossible dates and show control characters as spaces
+- docs: plan for "Show me" tours on practice data
+- docs: Play service account may now release to production
+- feat: website links to wimg in the App Store instead of TestFlight
+- feat: website links to wimg on Google Play, APK stays as a fallback
+- docs: Google Play production access granted, production is promoted by hand
+
 ## v1.0.5 (2026-12-03)
 
 - docs: plainer 1.0.5 notes and FAQ answers
