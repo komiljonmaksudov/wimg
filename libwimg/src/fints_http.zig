@@ -68,7 +68,10 @@ pub fn sendFintsMessage(
     const encoder = std.base64.standard.Encoder;
     const enc_size = encoder.calcSize(message.len);
     const enc_buf = allocator.alloc(u8, enc_size) catch return HttpError.OutOfMemory;
-    defer allocator.free(enc_buf);
+    defer {
+        std.crypto.secureZero(u8, enc_buf); // the request carries the PIN
+        allocator.free(enc_buf);
+    }
     _ = encoder.encode(enc_buf, message);
 
     if (http_callback) |cb| {

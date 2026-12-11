@@ -2462,6 +2462,7 @@ fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     }
     if (!fintsEnter("wimg_fints_connect")) return null;
     defer fintsLeave();
+    defer wipeJsonRing(); // an escaped PIN/TAN was unescaped there
     fints_tan_answer_len = 0; // a new session: nothing kept from an old TAN answer
     const json = data[0..len];
 
@@ -2469,6 +2470,7 @@ fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     var blz_buf: [64]u8 = undefined;
     var user_buf: [256]u8 = undefined;
     var pin_buf: [256]u8 = undefined;
+    defer std.crypto.secureZero(u8, &pin_buf); // the PIN
     var product_buf: [64]u8 = undefined;
     var kept_buf: [256]u8 = undefined;
     const blz = keepField(&blz_buf, jsonExtractString(json, "\"blz\"") orelse "") orelse "";
@@ -2513,6 +2515,7 @@ fn wimg_fints_connect(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     // id the app kept from an earlier sync it asks for no new one (no HKSYN); if
     // the bank refuses that id, once more with a fresh sync.
     var msg_buf: [8192]u8 = undefined;
+    defer std.crypto.secureZero(u8, &msg_buf); // signed requests carry the PIN
     var resp_buf: [65536]u8 = undefined;
     const kept_id = keepField(&kept_buf, jsonExtractString(json, "\"system_id\"") orelse "") orelse "";
     var use_kept = kept_id.len > 1 and kept_id.len <= fints_session.system_id.len;
@@ -2609,8 +2612,10 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     }
     if (!fintsEnter("wimg_fints_send_tan")) return null;
     defer fintsLeave();
+    defer wipeJsonRing(); // an escaped PIN/TAN was unescaped there
     const json = data[0..len];
     var tan_buf: [256]u8 = undefined;
+    defer std.crypto.secureZero(u8, &tan_buf); // the TAN
     const tan = keepField(&tan_buf, jsonExtractString(json, "\"tan\"") orelse {
         setError("wimg_fints_send_tan: missing tan field", .{});
         return null;
@@ -2626,6 +2631,7 @@ fn wimg_fints_send_tan(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     }
 
     var msg_buf: [8192]u8 = undefined;
+    defer std.crypto.secureZero(u8, &msg_buf); // signed requests carry the PIN
     // Static and large: the answer may be the whole statement (kept for the fetch).
     const resp_buf = &fints_fetch_resp_store;
     fints_tan_answer_len = 0;
@@ -3110,6 +3116,7 @@ fn wimg_fints_fetch(data: [*]const u8, len: u32) callconv(.c) ?[*]const u8 {
     } else to_raw;
 
     var msg_buf: [8192]u8 = undefined;
+    defer std.crypto.secureZero(u8, &msg_buf); // signed requests carry the PIN
     // Static: CAMT answers (Comdirect) exceed 64 KB; too big for the stack.
     const resp_buf = &fints_fetch_resp_store;
 
@@ -3667,6 +3674,7 @@ fn wimg_fints_get_tan_media() callconv(.c) ?[*]const u8 {
     }
 
     var msg_buf: [8192]u8 = undefined;
+    defer std.crypto.secureZero(u8, &msg_buf); // signed requests carry the PIN
     var resp_buf: [65536]u8 = undefined;
 
     // HKTAB needs an open dialog. Open one whose HKTAN names HKTAB, which the bank
@@ -3812,6 +3820,17 @@ fn formatImportResultEx(buf: *[512]u8, result: *const ImportResult, format: pars
 /// buffers (one call reads up to five values: blz, user, pin, product, system id).
 /// Until 2026-12 escapes were left in, so a PIN or login with " or \ went to
 /// the bank wrong (iOS also writes / as \/).
+/// Unescaped strings from `jsonExtractString` (a PIN or TAN with a quote or
+/// backslash lands here). Wiped after each sign-in and TAN call.
+const JsonRing = struct {
+    var bufs: [8][1024]u8 = undefined;
+    var next: usize = 0;
+};
+
+fn wipeJsonRing() void {
+    for (&JsonRing.bufs) |*b| std.crypto.secureZero(u8, b);
+}
+
 fn jsonExtractString(json: []const u8, key: []const u8) ?[]const u8 {
     const key_pos = std.mem.indexOf(u8, json, key) orelse return null;
     var i = key_pos + key.len;
@@ -3838,12 +3857,8 @@ fn jsonExtractString(json: []const u8, key: []const u8) ?[]const u8 {
     const raw = json[start..i];
     if (!escaped) return raw;
 
-    const Ring = struct {
-        var bufs: [8][1024]u8 = undefined;
-        var next: usize = 0;
-    };
-    const buf = &Ring.bufs[Ring.next];
-    Ring.next = (Ring.next + 1) % Ring.bufs.len;
+    const buf = &JsonRing.bufs[JsonRing.next];
+    JsonRing.next = (JsonRing.next + 1) % JsonRing.bufs.len;
     const n = db_mod.jsonUnescapeString(buf, raw) orelse return raw;
     return buf[0..n];
 }

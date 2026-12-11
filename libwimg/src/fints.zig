@@ -517,6 +517,7 @@ fn generateSecurityReference(out: *[7]u8) []const u8 {
 /// Used to fetch BPD (bank parameter data).
 pub fn buildAnonInit(session: *const FintsSession, buf: []u8) ?usize {
     var inner_buf: [4096]u8 = undefined;
+    defer std.crypto.secureZero(u8, &inner_buf); // holds the PIN (signature)
     var inner_pos: usize = 0;
 
     // HKIDN — Identification (anonymous: user_id=9999999999 per FinTS spec, system_id=0)
@@ -540,6 +541,7 @@ pub fn buildAnonInit(session: *const FintsSession, buf: []u8) ?usize {
 /// Similar to writeAuthEnvelope but uses anonymous identifiers.
 fn writeAnonAuthEnvelope(session: *const FintsSession, buf: []u8, inner: []const u8, last_inner_seg: u16) ?usize {
     var sec_buf: [8192]u8 = undefined;
+    defer std.crypto.secureZero(u8, &sec_buf); // the signed segments, PIN included
     var sec_pos: usize = 0;
 
     // HNVSK:998:3 — dummy encryption header for anonymous mode
@@ -616,6 +618,7 @@ pub fn buildBpdInit(session: *const FintsSession, buf: []u8) ?usize {
 
 fn buildFirstDialog(session: *const FintsSession, buf: []u8, new_id: bool) ?usize {
     var inner_buf: [4096]u8 = undefined;
+    defer std.crypto.secureZero(u8, &inner_buf); // holds the PIN (signature)
     var inner_pos: usize = 0;
 
     var sec_ref_buf: [7]u8 = undefined;
@@ -677,6 +680,7 @@ pub fn buildTanMediaDialogInit(session: *const FintsSession, buf: []u8) ?usize {
 
 fn buildAuthInitFor(session: *const FintsSession, hktan_segment_ref: []const u8, buf: []u8) ?usize {
     var inner_buf: [4096]u8 = undefined;
+    defer std.crypto.secureZero(u8, &inner_buf); // holds the PIN (signature)
     var inner_pos: usize = 0;
 
     var sec_ref_buf: [7]u8 = undefined;
@@ -728,6 +732,7 @@ pub fn buildFetchStatements(session: *const FintsSession, from: []const u8, to: 
     // these caps the buffers below hold the longest account form.
     if (from.len > max_date_len or to.len > max_date_len or touchdown.len > max_touchdown_len) return null;
     var inner_buf: [4096]u8 = undefined;
+    defer std.crypto.secureZero(u8, &inner_buf); // holds the PIN (signature)
     var inner_pos: usize = 0;
 
     var sec_ref_buf: [7]u8 = undefined;
@@ -834,6 +839,7 @@ pub fn buildPendingCamt(session: *const FintsSession, from: []const u8, to: []co
 fn buildCamtRequest(session: *const FintsSession, from: []const u8, to: []const u8, touchdown: []const u8, buf: []u8, short_kti: bool) ?usize {
     if (from.len > max_date_len or to.len > max_date_len or touchdown.len > max_touchdown_len) return null;
     var inner_buf: [4096]u8 = undefined;
+    defer std.crypto.secureZero(u8, &inner_buf); // holds the PIN (signature)
     var inner_pos: usize = 0;
 
     var sec_ref_buf: [7]u8 = undefined;
@@ -906,6 +912,7 @@ fn buildCamtRequest(session: *const FintsSession, from: []const u8, to: []const 
 /// HKTAB:seg:4+0+A' — request all TAN media, listing mode.
 pub fn buildFetchTanMedia(session: *const FintsSession, buf: []u8) ?usize {
     var inner_buf: [4096]u8 = undefined;
+    defer std.crypto.secureZero(u8, &inner_buf); // holds the PIN (signature)
     var inner_pos: usize = 0;
 
     var sec_ref_buf: [7]u8 = undefined;
@@ -1035,6 +1042,7 @@ fn isAllDigits(s: []const u8) bool {
 /// Uses HNVSK/HNVSD security envelope.
 pub fn buildTanResponse(session: *const FintsSession, tan: []const u8, buf: []u8) ?usize {
     var inner_buf: [4096]u8 = undefined;
+    defer std.crypto.secureZero(u8, &inner_buf); // holds the PIN (signature)
     var inner_pos: usize = 0;
 
     var sec_ref_buf: [7]u8 = undefined;
@@ -1059,6 +1067,7 @@ pub fn buildTanResponse(session: *const FintsSession, tan: []const u8, buf: []u8
 /// Build dialog end message with security envelope.
 pub fn buildDialogEndWithSecFunc(session: *const FintsSession, sec_func: []const u8, buf: []u8) ?usize {
     var inner_buf: [4096]u8 = undefined;
+    defer std.crypto.secureZero(u8, &inner_buf); // holds the PIN (signature)
     var inner_pos: usize = 0;
 
     var sec_ref_buf: [7]u8 = undefined;
@@ -1534,6 +1543,7 @@ fn writeSignatureFooter(buf: []u8, offset: usize, num: u16, sec_ref: []const u8,
 /// HNHBS will be last_inner_seg + 1.
 fn writeAuthEnvelope(session: *const FintsSession, sec_func: []const u8, buf: []u8, inner: []const u8, last_inner_seg: u16) ?usize {
     var sec_buf: [8192]u8 = undefined;
+    defer std.crypto.secureZero(u8, &sec_buf); // the signed segments, PIN included
     var sec_pos: usize = 0;
 
     // HNVSK:998:3 — Security header (dummy encryption for PIN/TAN)
