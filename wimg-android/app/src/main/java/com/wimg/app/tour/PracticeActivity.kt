@@ -42,10 +42,17 @@ class PracticeActivity : FragmentActivity() {
         if (resources.configuration.smallestScreenWidthDp < 600) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
         // Language and look as in the app (its settings stay in the main process).
-        intent.getStringExtra(Practice.EXTRA_LOCALE)?.let { LocaleState.locale = it }
+        val locale = intent.getStringExtra(Practice.EXTRA_LOCALE)
+        locale?.let { LocaleState.locale = it }
         ThemeState.mode = intent.getIntExtra(Practice.EXTRA_THEME, -1)
-        // Practice settings start empty (redirected): no welcome screen here.
-        getSharedPreferences("wimg", 0).edit().putBoolean("wimg_onboarding_done", true).commit()
+        // Practice settings start empty (redirected): no welcome screen here, and
+        // the app's language and look stored, or WimgTheme reads "system" from
+        // them and shows the tour in the phone's language.
+        getSharedPreferences("wimg", 0).edit()
+            .putBoolean("wimg_onboarding_done", true)
+            .apply { locale?.let { putString("wimg_locale", it) } }
+            .putInt("wimg_theme", ThemeState.mode)
+            .commit()
         if (savedInstanceState == null) seed()
         TourState.start(intent.getStringExtra(Practice.EXTRA_TOUR) ?: "uncategorized")
         setContent {
