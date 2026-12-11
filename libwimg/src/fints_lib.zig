@@ -11,9 +11,18 @@
 //! Rough flow (wimg's own, in libwimg/src/root.zig `wimg_fints_*`):
 //!   1. `http.setCallback(yourPost)`: POST the bytes, return the answer.
 //!   2. `banks.findByBlz(blz)` → URL; `FintsSession.init(blz, url, user, pin)`.
-//!   3. Sync dialog, auth dialog, TAN if `ParsedResponse` asks for one.
-//!   4. Statement request (`HKKAZ` → `mt940.parseMt940`, `HKCAZ` → `camt.parseCamt`).
+//!   3. Sync dialog (`protocol.selectTanSecFuncFromSync` picks the TAN method),
+//!      auth dialog; `protocol.isLoginRejected` tells a refused login from other
+//!      errors. A TAN is needed when the session has `has_pending_tan` and
+//!      `protocol.isNoChallenge` is false; `protocol.normalizePhotoTanPayload`
+//!      turns a photoTAN challenge into image bytes.
+//!   4. Statement request (`protocol.chooseFetchFormat`; `HKKAZ` → `mt940.parseMt940`,
+//!      `HKCAZ` → `camt.parseCamt`). While `protocol.extractTouchdownToken` finds a
+//!      3040 token, ask again with it. A TAN answer may already hold the statement.
 //!   5. Dialog end, `session.clearPin()`.
+//!
+//! `http.setLockCallbacks` is wimg's (it hands its app lock back during network
+//! waits); leave it unset.
 
 const std = @import("std");
 

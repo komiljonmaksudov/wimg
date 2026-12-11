@@ -2627,6 +2627,260 @@ pub fn base64Decode(buf: []u8, data: []const u8) ?usize {
 // Tests
 // ============================================================
 
+// --- Helpers for a whole sign-in and fetch (used by wimg's root.zig) ---
+
+pub fn classifyHhduc(payload: []const u8) []const u8 {
+    if (payload.len >= 4) {
+        const type_len: usize = (@as(usize, payload[0]) << 8) | @as(usize, payload[1]);
+        if (type_len > 0 and 2 + type_len + 2 <= payload.len) {
+            const mime = payload[2 .. 2 + type_len];
+            if (std.mem.startsWith(u8, mime, "image/")) {
+                return "matrix-container-image";
+            }
+        }
+    }
+    if (payload.len >= 4 and payload[0] == 0x89 and payload[1] == 'P' and payload[2] == 'N' and payload[3] == 'G') {
+        return "png-binary";
+    }
+    if (payload.len >= 2 and payload[0] == 0xFF and payload[1] == 0xD8) {
+        return "jpeg-binary";
+    }
+    if (std.mem.startsWith(u8, payload, "GIF87a") or std.mem.startsWith(u8, payload, "GIF89a")) {
+        return "gif-binary";
+    }
+    if (std.mem.startsWith(u8, payload, "data:image/")) {
+        return "image-data-uri";
+    }
+    if (std.mem.startsWith(u8, payload, "iVBO")) {
+        return "png-base64-ascii";
+    }
+    if (std.mem.startsWith(u8, payload, "CHLGUC")) {
+        return "hhd-uc-chlguc";
+    }
+    if (payload.len > 0 and payload[0] >= 32 and payload[0] <= 126) {
+        return "ascii-text";
+    }
+    return "binary-unknown";
+}
+
+fn looksLikeImageBytes(data: []const u8) bool {
+    if (data.len >= 4 and data[0] == 0x89 and data[1] == 'P' and data[2] == 'N' and data[3] == 'G') return true;
+    if (data.len >= 2 and data[0] == 0xFF and data[1] == 0xD8) return true;
+    if (std.mem.startsWith(u8, data, "GIF87a") or std.mem.startsWith(u8, data, "GIF89a")) return true;
+    if (data.len >= 12 and std.mem.eql(u8, data[0..4], "RIFF") and std.mem.eql(u8, data[8..12], "WEBP")) return true;
+    if (std.mem.startsWith(u8, data, "BM")) return true; // BMP
+    return false;
+}
+
+fn maybeDecodeBase64Image(source: []const u8, decoded_buf: []u8) ?[]const u8 {
+    if (source.len < 16) return null;
+    const decoder = std.base64.standard.Decoder;
+    const decoded_len = decoder.calcSizeForSlice(source) catch return null;
+    if (decoded_len == 0 or decoded_len > decoded_buf.len) return null;
+    decoder.decode(decoded_buf[0..decoded_len], source) catch return null;
+    const decoded = decoded_buf[0..decoded_len];
+    if (looksLikeImageBytes(decoded)) return decoded;
+    return null;
+}
+
+pub fn pngHasIend(data: []const u8) bool {
+    if (data.len < 12) return false;
+    // IEND chunk marker appears as 49 45 4E 44
+    return std.mem.indexOf(u8, data, "IEND") != null;
+}
+
+pub fn extractMatrixImagePayload(raw: []const u8) ?[]const u8 {
+    if (raw.len < 6) return null;
+    const type_len: usize = (@as(usize, raw[0]) << 8) | @as(usize, raw[1]);
+    if (type_len == 0 or 2 + type_len + 2 > raw.len) return null;
+    const mime_start: usize = 2;
+    const mime_end: usize = mime_start + type_len;
+    const mime = raw[mime_start..mime_end];
+    if (!std.mem.startsWith(u8, mime, "image/")) return null;
+
+    const content_len_start: usize = mime_end;
+    const content_len_be: usize = (@as(usize, raw[content_len_start]) << 8) | @as(usize, raw[content_len_start + 1]);
+    const content_len_le: usize = (@as(usize, raw[content_len_start + 1]) << 8) | @as(usize, raw[content_len_start]);
+    const content_start: usize = content_len_start + 2;
+    const remaining = raw.len - content_start;
+
+    const content_len: usize = blk: {
+        if (content_len_be > 0 and content_len_be <= remaining) break :blk content_len_be;
+        if (content_len_le > 0 and content_len_le <= remaining) break :blk content_len_le;
+        // Some banks provide malformed/variant length fields; fall back to full remainder.
+        break :blk remaining;
+    };
+    if (content_len == 0) return null;
+
+    return raw[content_start .. content_start + content_len];
+}
+
+pub fn normalizePhotoTanPayload(raw: []const u8, decoded_buf: []u8) []const u8 {
+    if (extractMatrixImagePayload(raw)) |img_payload| {
+        if (maybeDecodeBase64Image(img_payload, decoded_buf)) |decoded| {
+            return decoded;
+        }
+        if (looksLikeImageBytes(img_payload)) {
+            return img_payload;
+        }
+        return img_payload;
+    }
+
+    var source = raw;
+    if (std.mem.startsWith(u8, source, "data:image/")) {
+        if (std.mem.indexOf(u8, source, ",")) |comma| {
+            source = source[comma + 1 ..];
+        }
+    }
+
+    if (maybeDecodeBase64Image(source, decoded_buf)) |decoded| {
+        return decoded;
+    }
+    return raw;
+}
+
+pub fn isNoChallenge(challenge: []const u8) bool {
+    if (challenge.len == 0) return true;
+    var start: usize = 0;
+    while (start < challenge.len and (challenge[start] == ' ' or challenge[start] == '\t' or challenge[start] == '\r' or challenge[start] == '\n')) : (start += 1) {}
+    if (start >= challenge.len) return true;
+    return std.ascii.startsWithIgnoreCase(challenge[start..], "nochallenge");
+}
+
+/// Update selected TAN security function from sync response (python-fints style).
+/// Prefers the 3920 parameters; falls back to scanning the 3920 text.
+pub fn selectTanSecFuncFromSync(sync_resp: *const ParsedResponse, session: *FintsSession) void {
+    defer applySelectedTanMethod(session);
+    // ING lists two-step methods in 3920 but only accepts one-step (999, read
+    // only); a two-step login gets 9800/9010. python-fints special-cases it too.
+    if (std.mem.eql(u8, &session.blz, ing_blz)) {
+        @memcpy(session.tan_sec_func[0..3], "999");
+        session.tan_sec_func_len = 3;
+        return;
+    }
+    if (selectTanMethodFromCodes(sync_resp, session)) |sf| {
+        @memcpy(session.tan_sec_func[0..3], &sf);
+        session.tan_sec_func_len = 3;
+        return;
+    }
+
+    var selected_buf: [3]u8 = undefined;
+    var has_selected = false;
+    for (sync_resp.codes[0..sync_resp.code_count]) |*c| {
+        if (!std.mem.eql(u8, c.codeSlice(), "3920")) continue;
+        const txt = c.textSlice();
+        var i: usize = 0;
+        while (i + 2 < txt.len) : (i += 1) {
+            const a = txt[i];
+            const b = txt[i + 1];
+            const d = txt[i + 2];
+            if (a < '0' or a > '9' or b < '0' or b > '9' or d < '0' or d > '9') continue;
+
+            const token = txt[i .. i + 3];
+            // Keep one-step only as fallback; prefer first advertised two-step mechanism.
+            if (std.mem.eql(u8, token, "999")) continue;
+            @memcpy(selected_buf[0..3], token);
+            has_selected = true;
+            break;
+        }
+        // Some banks (e.g. Comdirect) return only procedure labels ("photoTAN")
+        // instead of numeric IDs in 3920 text. Map known labels to sec_func IDs.
+        if (!has_selected) {
+            if (containsIgnoreCase(txt, "phototan") or containsIgnoreCase(txt, "photo tan")) {
+                @memcpy(selected_buf[0..3], "902");
+                has_selected = true;
+            } else if (containsIgnoreCase(txt, "mobiletan") or containsIgnoreCase(txt, "sms")) {
+                @memcpy(selected_buf[0..3], "901");
+                has_selected = true;
+            }
+        }
+        if (has_selected) break;
+    }
+
+    if (has_selected) {
+        @memcpy(session.tan_sec_func[0..3], selected_buf[0..3]);
+        session.tan_sec_func_len = 3;
+    }
+}
+
+pub fn extractTouchdownToken(resp: *const ParsedResponse, out_buf: []u8) []const u8 {
+    for (resp.codes[0..resp.code_count]) |*c| {
+        if (!std.mem.eql(u8, c.codeSlice(), "3040")) continue;
+        // The structured parameter is the token itself, already escaped for the
+        // wire: taken as it is (a token like "2026-11-16-12.30?:45" has colons).
+        const param = std.mem.trim(u8, c.parameterSlice(), " \t\r\n");
+        if (param.len > 0 and param.len <= out_buf.len) {
+            @memcpy(out_buf[0..param.len], param);
+            return out_buf[0..param.len];
+        }
+        // Only a text: the token is its tail after ":" or "=".
+        const token = normalizeTouchdownToken(c.textSlice(), out_buf);
+        if (token.len > 0) return token;
+    }
+    return "";
+}
+
+pub fn normalizeTouchdownToken(raw: []const u8, out_buf: []u8) []const u8 {
+    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+    if (trimmed.len == 0) return "";
+
+    var token = trimmed;
+
+    // If localized text embeds the token, keep the tail after ":" or "=".
+    if (std.mem.lastIndexOfScalar(u8, token, ':')) |idx| {
+        if (idx + 1 < token.len) token = token[idx + 1 ..];
+    } else if (std.mem.lastIndexOfScalar(u8, token, '=')) |idx| {
+        if (idx + 1 < token.len) token = token[idx + 1 ..];
+    }
+
+    token = std.mem.trim(u8, token, " \t\r\n'\"");
+    if (token.len == 0 or token.len > out_buf.len) return "";
+
+    // Reject obvious non-token values.
+    if (std.mem.indexOfScalar(u8, token, ' ') != null) return "";
+
+    @memcpy(out_buf[0..token.len], token);
+    return out_buf[0..token.len];
+}
+
+/// Which statement format a fetch asks for. CAMT first wherever the bank offers
+/// it (the German banks' rulebook ends MT940; Commerzbank moved in 2026), sent with
+/// the short IBAN:BIC account and twins skipped, because MT940 history may be there
+/// already. `{"format":"mt940"}` asks for MT940 (an app's fallback when CAMT fails
+/// at a bank). A bank with only CAMT (Atruvia) keeps its plain HKCAZ request;
+/// unknown BPD stays MT940.
+pub const FetchFormat = struct { camt: bool, short: bool };
+
+pub fn chooseFetchFormat(supports_mt940: bool, supports_camt: bool, format: []const u8) FetchFormat {
+    if (supports_camt and !supports_mt940) return .{ .camt = true, .short = false };
+    if (supports_camt and !std.mem.eql(u8, format, "mt940")) return .{ .camt = true, .short = true };
+    return .{ .camt = false, .short = false };
+}
+
+/// The bank refused the login itself (wrong or blocked PIN, blocked access), as
+/// opposed to any other error at sign-in (dialog aborted, maintenance, message
+/// error). Only this may make the app forget the stored PIN.
+pub fn isLoginRejected(resp: *const ParsedResponse) bool {
+    const pin_codes = [_][]const u8{ "9340", "9910", "9930", "9931", "9932", "9933", "9934", "9935", "9936", "9941", "9942", "9943" };
+    for (resp.codes[0..resp.code_count]) |*c| {
+        for (pin_codes) |pc| if (std.mem.eql(u8, c.codeSlice(), pc)) return true;
+        if (c.isError()) {
+            const t = c.textSlice();
+            if (containsIgnoreCase(t, "PIN") or containsIgnoreCase(t, "Kennung") or containsIgnoreCase(t, "gesperrt") or containsIgnoreCase(t, "Anmeldename")) return true;
+        }
+    }
+    return false;
+}
+
+fn containsIgnoreCase(hay: []const u8, needle: []const u8) bool {
+    if (needle.len == 0 or needle.len > hay.len) return needle.len == 0;
+    var i: usize = 0;
+    while (i + needle.len <= hay.len) : (i += 1) {
+        if (std.ascii.eqlIgnoreCase(hay[i .. i + needle.len], needle)) return true;
+    }
+    return false;
+}
+
 test "FintsSession.init sets fields correctly" {
     const s = FintsSession.init("20041133", "https://fints.comdirect.de/fints", "testuser", "12345");
     try std.testing.expectEqualStrings("20041133", &s.blz);
