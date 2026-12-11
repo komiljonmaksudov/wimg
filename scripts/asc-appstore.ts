@@ -135,7 +135,9 @@ for (const loc of locs) {
 const fresh = await get(
   `/v1/builds/${build.id}?${q({ "fields[builds]": "appEncryptionDeclaration,usesNonExemptEncryption", include: "appEncryptionDeclaration" })}`,
 );
-const compliant = Boolean(fresh.data?.relationships?.appEncryptionDeclaration?.data) || fresh.data?.attributes?.usesNonExemptEncryption === false;
+// Answered: a declaration attached, or the answer set on the build itself (by hand
+// or copied by asc-encryption.ts). Apple refuses the submission if it isn't enough.
+const compliant = Boolean(fresh.data?.relationships?.appEncryptionDeclaration?.data) || typeof fresh.data?.attributes?.usesNonExemptEncryption === "boolean";
 if (!notesOk || !compliant) {
   console.log(
     `::warning::iOS ${version} prepared but not submitted (${!notesOk ? "What's New missing" : "export compliance not answered"}); ` +

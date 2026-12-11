@@ -40,8 +40,10 @@ each uploaded build shows "Missing Compliance" in App Store Connect; answer
 in France. TestFlight testers get a build only after that answer.
 Since 2026-12-04 CI answers it: the `ios-compliance` job waits for Apple to
 process the build and attaches the newest approved declaration with that answer
-(`scripts/asc-encryption.ts`, App Store Connect API). If it can't (no matching
-declaration, API change), it warns and the answer is given by hand as before.
+(`scripts/asc-encryption.ts`, App Store Connect API). That answer creates no
+declaration (1.0.6, 2026-12-11: none found), so the script then copies
+`usesNonExemptEncryption` from the newest build answered by hand onto the new
+build. If neither works (API change), it warns and the answer is given by hand.
 Since 2026-12-09 the same job also runs `scripts/asc-appstore.ts`: creates the
 App Store version, attaches the build, sets "What's New" from
 `docs/play-whats-new/` and submits for review (automatic release after

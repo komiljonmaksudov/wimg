@@ -43,7 +43,31 @@ const fits = decls
   .sort((x, y) => String(y.attributes?.createdDate ?? "").localeCompare(String(x.attributes?.createdDate ?? "")));
 const decl = fits[0];
 if (!decl) {
-  console.log("::warning::no approved encryption declaration matches; answer Missing Compliance in App Store Connect once");
+  // "Standard algorithms, not in France" creates no declaration (Apple asks for no
+  // documents), so there is nothing to attach. The answer then lives on the build
+  // itself (usesNonExemptEncryption): copy the value from the newest build that was
+  // answered by hand, exactly as given there. Never guess a value.
+  const earlier = ((await get(`/v1/builds?${q({
+    "filter[app]": app.id,
+    "fields[builds]": "version,usesNonExemptEncryption",
+    sort: "-uploadedDate",
+    limit: "20",
+  })}`)).data ?? []) as Res[];
+  const answered = earlier.find((b) => b.id !== build.id && typeof b.attributes?.usesNonExemptEncryption === "boolean");
+  if (!answered) {
+    console.log("::warning::no declaration and no build answered by hand; answer Missing Compliance in App Store Connect once");
+    process.exit(0);
+  }
+  const value = answered.attributes!.usesNonExemptEncryption as boolean;
+  console.log(`build ${answered.attributes?.version} was answered by hand: usesNonExemptEncryption = ${value}`);
+  const p = await call("PATCH", `/v1/builds/${build.id}`, {
+    data: { type: "builds", id: build.id, attributes: { usesNonExemptEncryption: value } },
+  });
+  if (p.status >= 300) {
+    console.log(`::warning::could not set the answer on build ${buildNumber}: HTTP ${p.status} ${JSON.stringify(p.json.errors ?? p.json)}; answer Missing Compliance in App Store Connect`);
+    process.exit(0);
+  }
+  console.log(`build ${buildNumber}: compliance answer set (usesNonExemptEncryption = ${value}, as on build ${answered.attributes?.version})`);
   process.exit(0);
 }
 
