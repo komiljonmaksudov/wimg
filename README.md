@@ -80,6 +80,34 @@ i18n/en.ts      Single source of truth for translations (German source, English 
 scripts/        Build, release and FinTS helper scripts
 ```
 
+## FinTS in your own Zig project
+
+wimg's FinTS 3.0 engine (sign-in, PIN/TAN including app approval, TAN devices,
+statements as MT940 or CAMT, paging) runs on the phone, with no server and no
+database. You can use it without the rest of wimg:
+
+```sh
+zig fetch --save git+https://github.com/komiljonmaksudov/wimg#main   # or a tag from v1.0.7 on
+```
+
+```zig
+const wimg = b.dependency("wimg", .{});
+const fints = b.createModule(.{
+    .root_source_file = wimg.path("libwimg/src/fints_lib.zig"),
+    .target = target,
+    .optimize = optimize,
+    .link_libc = true,
+});
+exe.root_module.addImport("fints", fints);
+```
+
+You provide the HTTPS POST (`fints.http.setCallback`), and you need your own
+FinTS product registration from the Deutsche Kreditwirtschaft (free, by email
+to registrierung@hbci-zka.de): wimg's must not be reused. Start at
+`libwimg/src/fints_lib.zig`; the wire-format notes are in
+`.claude/rules/fints.md`. Tested with Comdirect. A C library for other
+languages doesn't exist yet: open an issue if you need one.
+
 ## Licence
 
 [MIT](LICENSE)

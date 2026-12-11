@@ -160,6 +160,19 @@ pub fn build(b: *std.Build) void {
     import_tests.root_module.link_libc = true;
     test_step.dependOn(&b.addRunArtifact(import_tests).step);
 
+    // FinTS on its own for other Zig projects (README › FinTS in your own Zig
+    // project; src/fints_lib.zig: no SQLite, no wimg). This test proves it
+    // builds without the rest of libwimg.
+    const fints_lib_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/fints_lib.zig"),
+            .target = b.resolveTargetQuery(.{}),
+            .optimize = optimize,
+        }),
+    });
+    fints_lib_tests.root_module.link_libc = true;
+    test_step.dependOn(&b.addRunArtifact(fints_lib_tests).step);
+
     // FinTS modules (native-only)
     const banks_tests = b.addTest(.{
         .root_module = b.createModule(.{
