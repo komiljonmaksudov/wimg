@@ -131,6 +131,11 @@ const csv_seeds = [_][]const u8{
     // Found by the fuzzer: control bytes in a Comdirect description.
     seed("\"Buchungstag\";\"Wertstellung (Valuta)\";\"Vorgang\";\"Buchungstext\";\"Umsatz in EUR\";\n" ++
         "\"01.03.2026\";\"01.03.2026\";\"Lastschrift\";\"Auftraggeber: \xc3\x8a.\x0c=\x05IREWE Buchungstext: REWE SAGT DANKE\";\"-12,50\";\n"),
+    // N26 (found by its header) and any other bank (columns guessed, then read).
+    seed("\"Booking Date\",\"Value Date\",\"Partner Name\",\"Partner Iban\",\"Type\",\"Payment Reference\",\"Account Name\",\"Amount (EUR)\"\n" ++
+        "\"2026-11-03\",\"2026-11-03\",\"REWE\",\"\",\"Presentment\",\"-\",\"Main\",\"-23.45\"\n"),
+    seed("\xef\xbb\xbfKonto;Giro\r\n\r\n\"Buchungstag\";\"Verwendungszweck\";\"Beguenstigter\";\"Betrag\"\r\n" ++
+        "\"03.12.26\";\"Strom \"\"Dez\"\"\";\"Gruenstrom\";\"1.054,00-\"\r\nSumme;;;-1054,00\r\n"),
 };
 
 const csv_corpus: []const []const u8 = &csv_seeds ++ testSeeds(@embedFile("fuzz_seeds/csv.seeds"));
@@ -143,6 +148,15 @@ fn fuzzCsv(_: void, smith: *std.testing.Smith) anyerror!void {
     _ = parser.parseCsv(buf[0..len], &txns, &res);
     try checkTxns(&txns, @min(res.imported, txns.len));
     try std.testing.expect(res.imported <= txns.len);
+    // A bank wimg has no parser for: the guessed columns, read as a saved mapping.
+    if (parser.findHeader(buf[0..len])) |h| {
+        var cursor = parser.ParseCursor{ .format = .custom, .mapping = parser.guessMapping(buf[0..len], h) };
+        cursor.account[0] = 'x';
+        cursor.account_len = 1;
+        _ = parser.parseCsvWith(buf[0..len], &cursor, &txns, &res);
+        try checkTxns(&txns, @min(res.imported, txns.len));
+        try std.testing.expect(res.imported <= txns.len);
+    }
 }
 
 test "fuzz CSV" {

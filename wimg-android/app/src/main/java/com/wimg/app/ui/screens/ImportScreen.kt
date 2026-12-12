@@ -92,18 +92,22 @@ private val SOURCES = listOf(
         "revolut", "Revolut", "Konto (CSV)",
         listOf("In der Revolut-App das Konto öffnen, dann ⋯ und „Kontoauszug“.", "„Excel“ wählen (das ist eine CSV-Datei) und den Zeitraum.", "Die Datei hier auswählen. Sie bleibt auf deinem Gerät."),
     ),
-    // Any bank: statement files (libwimg import.zig), for banks FinTS can't reach
-    // or anyone who'd rather not type a PIN into an app.
     Source(
-        "statement", "Andere Bank", "Kontoauszug als MT940 oder CAMT",
-        listOf("Im Online-Banking deiner Bank die Umsätze oder Kontoauszüge öffnen.", "Als MT940 (.sta) oder CAMT (.xml) exportieren. Oft heißt das „Export für Finanzsoftware“.", "Die Datei hier auswählen. Sie bleibt auf deinem Gerät."),
+        "n26", "N26", "Hauptkonto (CSV)",
+        listOf("Bei N26 im Browser anmelden (app.n26.com).", "Unter „Downloads“ die Umsätze eines Zeitraums als CSV laden.", "Die Datei hier auswählen. Sie bleibt auf deinem Gerät."),
+    ),
+    // Any bank: statement files (libwimg import.zig) or a CSV whose columns the
+    // user names once (wimg_csv_columns), for banks FinTS can't reach.
+    Source(
+        "statement", "Andere Bank", "CSV, MT940 oder CAMT",
+        listOf("Im Online-Banking deiner Bank die Umsätze öffnen.", "Als CSV, MT940 (.sta) oder CAMT (.xml) exportieren. Oft heißt das „Export für Finanzsoftware“.", "Die Datei hier auswählen. Bei einer CSV sagst du wimg einmal, welche Spalte was ist."),
     ),
 )
 
 /** A read file waiting for confirmation: nothing is written until "importieren". */
 private class Picked(val name: String, val bytes: ByteArray, val format: String, val rows: List<Transaction>, val duplicates: Int, val statement: Boolean = false, val account: String = "")
 
-private enum class ImportStep { Source, Preview, Done }
+private enum class ImportStep { Source, Columns, Preview, Done }
 
 private fun displayName(context: Context, uri: Uri): String =
     runCatching {
@@ -122,6 +126,45 @@ fun ImportScreen(navController: NavController) {
     var result by remember { mutableStateOf<ImportResult?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var columns by remember { mutableStateOf<ColumnsState?>(null) }
+    var picking by remember { mutableStateOf<ColumnRole?>(null) }
+
+    /** Rows read from a CSV, with what import will skip (same id scheme as the database). */
+    fun pickedCsv(name: String, bytes: ByteArray): Picked? {
+        val parsed = LibWimg.parseCsv(bytes) ?: return null
+        if (parsed.transactions.isEmpty()) return null
+        val existing = LibWimg.getTransactions().mapTo(HashSet()) { it.id }
+        val account = parsed.transactions.first().account.orEmpty()
+        return Picked(name, bytes, parsed.format, parsed.transactions, parsed.transactions.count { it.id in existing }, account = account)
+    }
+
+    /** The column step for a CSV wimg can't read by itself (or reads wrong). */
+    fun openColumns(name: String, bytes: ByteArray) {
+        busy = true; error = null
+        scope.launch {
+            val cols = withContext(Dispatchers.IO) { runCatching { LibWimg.csvColumns(bytes) }.getOrNull() }
+            busy = false
+            if (cols == null) error = __t("wimg findet in dieser Datei keine Kopfzeile mit Spaltennamen.")
+            else { columns = ColumnsState(name, bytes, cols); step = ImportStep.Columns }
+        }
+    }
+
+    fun applyColumns() {
+        val s = columns ?: return
+        if (s.account.isBlank()) { error = __t("Gib dem Konto einen Namen."); return }
+        busy = true; error = null
+        scope.launch {
+            val p = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (!LibWimg.csvSaveMapping(s.bytes, s.date, s.amount, s.text, s.name, s.account.trim())) null
+                    else pickedCsv(s.fileName, s.bytes)
+                }.getOrNull()
+            }
+            busy = false
+            if (p == null) error = __t("Mit diesen Spalten findet wimg keine Umsätze. Prüfe Datum und Betrag.")
+            else { picked = p; step = ImportStep.Preview }
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -135,16 +178,17 @@ fun ImportScreen(navController: NavController) {
                         return@runCatching if (st.transactions.isEmpty()) null
                         else Picked(displayName(context, uri), bytes, st.format, st.transactions, st.duplicates, statement = true, account = st.account)
                     }
-                    val parsed = LibWimg.parseCsv(bytes) ?: return@runCatching null
-                    if (parsed.transactions.isEmpty()) return@runCatching null
-                    // Same id scheme as the database, so this matches what import will skip.
-                    val existing = LibWimg.getTransactions().mapTo(HashSet()) { it.id }
-                    Picked(displayName(context, uri), bytes, parsed.format, parsed.transactions, parsed.transactions.count { it.id in existing })
+                    val name = displayName(context, uri)
+                    // A CSV wimg can't read by itself: the user names the columns.
+                    pickedCsv(name, bytes) ?: LibWimg.csvColumns(bytes)?.let { ColumnsState(name, bytes, it) }
                 }.getOrNull()
             }
             busy = false
-            if (p == null) error = __t("wimg erkennt diese Datei nicht. Unterstützt sind Kontoauszüge als MT940 oder CAMT und CSV-Exporte von Comdirect, Trade Republic, Scalable und Revolut.")
-            else { picked = p; step = ImportStep.Preview }
+            when (p) {
+                is Picked -> { picked = p; step = ImportStep.Preview }
+                is ColumnsState -> { columns = p; step = ImportStep.Columns }
+                else -> error = __t("wimg erkennt diese Datei nicht. Unterstützt sind Kontoauszüge als MT940 oder CAMT und CSV-Dateien mit einer Kopfzeile.")
+            }
         }
     }
 
@@ -160,21 +204,30 @@ fun ImportScreen(navController: NavController) {
         }
     }
 
-    BackHandler(enabled = step == ImportStep.Preview) { step = ImportStep.Source; picked = null; error = null }
+    BackHandler(enabled = step == ImportStep.Preview || step == ImportStep.Columns) { step = ImportStep.Source; picked = null; columns = null; error = null }
 
     val p = picked
+    val cs = columns
+    val role = picking
     BarContribution(
-        chip = null, panel = null, onPanelDismiss = {},
+        chip = null,
+        panel = if (cs != null && role != null && step == ImportStep.Columns) { { ColumnPickerPanel(cs, role) { picking = null } } } else null,
+        onPanelDismiss = { picking = null },
         detail = when (step) {
             ImportStep.Source -> DetailBarSpec(
                 onBack = { navController.popBackStack() },
                 actionLabel = L("Datei wählen"), actionIcon = null, actionBusy = busy,
                 onAction = { if (!busy) picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/xml", "application/octet-stream")) },
             )
+            ImportStep.Columns -> DetailBarSpec(
+                onBack = { step = ImportStep.Source; columns = null; error = null },
+                actionLabel = L("Weiter"), actionIcon = null, actionBusy = busy,
+                onAction = { if (!busy) applyColumns() },
+            )
             ImportStep.Preview -> {
                 val n = (p?.rows?.size ?: 0) - (p?.duplicates ?: 0)
                 DetailBarSpec(
-                    onBack = { step = ImportStep.Source; picked = null; error = null },
+                    onBack = { step = ImportStep.Source; picked = null; columns = null; error = null },
                     actionLabel = when (n) { 0 -> L("Nichts zu importieren"); 1 -> L("1 Umsatz importieren"); else -> L("%d Umsätze importieren", n) },
                     actionIcon = null, actionBusy = busy,
                     // Everything already in wimg: the button just leaves.
@@ -194,6 +247,7 @@ fun ImportScreen(navController: NavController) {
         band = {
             when (step) {
                 ImportStep.Source -> StepBand(L("Import"), 1, 3, L("Datei wählen"))
+                ImportStep.Columns -> StepBand(L("Import"), 2, 3, L("Spalten"))
                 ImportStep.Preview -> StepBand(L("Import"), 2, 3, L("Vorschau"))
                 ImportStep.Done -> StepBand(L("Import"), 3, 3, L("Fertig"))
             }
@@ -236,6 +290,10 @@ fun ImportScreen(navController: NavController) {
                     }
                     DockError(error)
                 }
+                ImportStep.Columns -> if (cs != null) {
+                    ColumnsContent(cs) { picking = it }
+                    DockError(error)
+                }
                 ImportStep.Preview -> if (p != null) {
                     val src = SOURCES.firstOrNull { it.format == p.format }
                     Row(
@@ -250,6 +308,7 @@ fun ImportScreen(navController: NavController) {
                             Text(p.name, style = WimgType.mono.copy(fontSize = WimgType.mono.fontSize * 1.1f), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 if (p.statement) "${p.account} · ${L("Kontoauszug")} ${p.format.uppercase()}"
+                                else if (p.format == "custom") "${p.account} · CSV"
                                 else src?.let { "${it.name} · ${L(it.account)}" } ?: L("Format erkannt"),
                                 style = WimgType.desc, color = c.text2,
                             )
@@ -275,6 +334,14 @@ fun ImportScreen(navController: NavController) {
                             Text(amountText(t.amount), style = WimgType.amountRow, color = if (t.amount > 0) c.pos else c.text)
                         }
                         HorizontalDivider(thickness = 1.dp, color = c.line)
+                    }
+                    // A CSV read wrong (or with the wrong columns): name them yourself.
+                    if (!p.statement) {
+                        Text(
+                            L("Stimmt etwas nicht? Spalten selbst zuordnen"),
+                            style = WimgType.body, color = c.accent,
+                            modifier = Modifier.padding(top = 16.dp).clip(WimgShape.group).clickable { if (!busy) openColumns(p.name, p.bytes) }.padding(vertical = 8.dp, horizontal = 4.dp),
+                        )
                     }
                     DockError(error)
                 }

@@ -38,6 +38,19 @@ struct ImportResult: Codable {
     let categorized: Int
 }
 
+/// wimg_csv_columns: a CSV's header, its first rows and which column is what
+/// (the saved mapping, else libwimg's guess). name -1 = none.
+struct CsvColumns: Codable {
+    let columns: [String]
+    let samples: [[String]]
+    let date: Int
+    let amount: Int
+    let text: Int
+    let name: Int
+    let saved: Bool
+    let account: String
+}
+
 struct ParseResult: Codable {
     let format: String
     let total_rows: Int

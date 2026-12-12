@@ -36,6 +36,19 @@ data class ImportResult(
     val categorized: Int,
 )
 
+/** wimg_csv_columns: a CSV's header, its first rows and which column is what. */
+@Serializable
+data class CsvColumns(
+    val columns: List<String>,
+    val samples: List<List<String>>,
+    val date: Int,
+    val amount: Int,
+    val text: Int,
+    val name: Int,
+    val saved: Boolean,
+    val account: String,
+)
+
 @Serializable
 data class ParseResult(
     val format: String,

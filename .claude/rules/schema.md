@@ -143,6 +143,8 @@ CREATE TABLE sync_devices (
 -- v21: settings that follow the user to every device (synced, LWW per key).
 -- Gehaltsmonat: period_mode ("calendar" | "salary" | "day"), period_day (1–28),
 -- salary_payers / salary_rejected (payer keys, one per line).
+-- csv_map.<hash of a CSV header line>: columns the user named for that bank's
+-- CSV, "1|semicolon|header line|date|amount|text|name or -|account".
 CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT '',

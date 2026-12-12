@@ -34,7 +34,7 @@ const uint8_t *wimg_get_error(void);
 // Returns NULL on error.
 const uint8_t *wimg_parse_csv(const uint8_t *data, uint32_t len);
 
-// Import a CSV file. Auto-detects format (Comdirect, Trade Republic, Scalable).
+// Import a CSV file. Auto-detects format (Comdirect, Trade Republic, Scalable, Revolut, N26, saved mappings).
 // Returns pointer to length-prefixed JSON: {"total_rows":N,"imported":N,"skipped_duplicates":N,"errors":N,"format":"...","categorized":N}
 // Returns NULL on error.
 const uint8_t *wimg_import_csv(const uint8_t *data, uint32_t len);
@@ -46,6 +46,14 @@ const uint8_t *wimg_parse_statement(const uint8_t *data, uint32_t len);
 // Import into the bank's account (BLZ from :25: or the IBAN); skips bookings whose
 // twin (account, day, amount) is already here. Same JSON as wimg_import_csv.
 const uint8_t *wimg_import_statement(const uint8_t *data, uint32_t len);
+
+// CSV from a bank wimg has no parser for. Columns of the file for the user to
+// name: {"columns":[…],"samples":[[…],…],"date","amount","text","name"(-1 none),
+// "account","saved"} (saved mapping, else a guess); NULL ("no header") if none found.
+const uint8_t *wimg_csv_columns(const uint8_t *data, uint32_t len);
+// Save which column is what for files with this header line (synced setting).
+// wimg_parse_csv / wimg_import_csv then read them into `account`. 0 ok, -1 error.
+int32_t wimg_csv_save_mapping(const uint8_t *data, uint32_t len, int32_t date, int32_t amount, int32_t text, int32_t name, const uint8_t *account, uint32_t account_len);
 
 // --- Transactions ---
 

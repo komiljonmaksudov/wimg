@@ -682,6 +682,33 @@ final class LibWimg {
         }
     }
 
+    // MARK: - CSV from any bank (columns named once)
+
+    /// A CSV wimg has no parser for: its columns, with the saved or guessed
+    /// mapping. Nil when libwimg finds no header line.
+    static func csvColumns(_ data: Data) -> CsvColumns? {
+        withWimgAbi {
+            guard isInitialized, !isResetting, !data.isEmpty else { return nil }
+            let ptr = Array(data).withUnsafeBufferPointer { wimg_csv_columns($0.baseAddress!, UInt32($0.count)) }
+            guard let ptr else { return nil }
+            defer { wimg_free(ptr, 0) }
+            return try? decodeLengthPrefixed(ptr)
+        }
+    }
+
+    /// Remembers which column is what for files like this one (synced setting).
+    /// After this, parseCSV / importCSV read such files into `account`. name -1 = none.
+    static func csvSaveMapping(_ data: Data, date: Int, amount: Int, text: Int, name: Int, account: String) -> Bool {
+        withWimgAbi {
+            guard isInitialized, !isResetting, !data.isEmpty else { return false }
+            return Array(data).withUnsafeBufferPointer { buf in
+                withBytes(account) { a, al in
+                    wimg_csv_save_mapping(buf.baseAddress!, UInt32(buf.count), Int32(date), Int32(amount), Int32(text), Int32(name), a, al)
+                }
+            } == 0
+        }
+    }
+
     // MARK: - Manual entries (Umsatz von Hand)
 
     /// `date` "YYYY-MM-DD", amount signed in cents.

@@ -20,6 +20,8 @@ extern const uint8_t *wimg_parse_csv(const uint8_t *data, uint32_t len);
 extern const uint8_t *wimg_import_csv(const uint8_t *data, uint32_t len);
 extern const uint8_t *wimg_parse_statement(const uint8_t *data, uint32_t len);
 extern const uint8_t *wimg_import_statement(const uint8_t *data, uint32_t len);
+extern const uint8_t *wimg_csv_columns(const uint8_t *data, uint32_t len);
+extern int32_t wimg_csv_save_mapping(const uint8_t *data, uint32_t len, int32_t date, int32_t amount, int32_t text, int32_t name, const uint8_t *account, uint32_t account_len);
 extern const uint8_t *wimg_get_accounts(void);
 extern const uint8_t *wimg_get_recurring(void);
 extern int32_t wimg_detect_recurring(void);
@@ -208,6 +210,26 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeImportStatement)(JNIEnv *env, jobject obj
 
 #define WITH_UTF(js, var, len) const char *var = (*env)->GetStringUTFChars(env, js, NULL); jsize len = (*env)->GetStringUTFLength(env, js);
 #define END_UTF(js, var) (*env)->ReleaseStringUTFChars(env, js, var);
+
+// --- CSV from any bank ---
+
+JNIEXPORT jstring JNICALL JNI_FN(nativeCsvColumns)(JNIEnv *env, jobject obj, jbyteArray data) {
+    jsize len = (*env)->GetArrayLength(env, data);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    const uint8_t *ptr = wimg_csv_columns((const uint8_t *)bytes, len);
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return ptr_to_jstring(env, ptr);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeCsvSaveMapping)(JNIEnv *env, jobject obj, jbyteArray data, jint date, jint amount, jint text, jint name, jstring account) {
+    jsize len = (*env)->GetArrayLength(env, data);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    WITH_UTF(account, a, n)
+    int32_t r = wimg_csv_save_mapping((const uint8_t *)bytes, len, date, amount, text, name, (const uint8_t *)a, n);
+    END_UTF(account, a)
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return r;
+}
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeGetPeriods)(JNIEnv *env, jobject obj, jint today, jint count) {
     return ptr_to_jstring(env, wimg_get_periods((uint32_t)today, (uint32_t)count));

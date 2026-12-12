@@ -1,5 +1,6 @@
 const std = @import("std");
 const types = @import("types.zig");
+const booking = @import("booking.zig");
 
 const Transaction = types.Transaction;
 const Date = types.Date;
@@ -19,6 +20,9 @@ pub const CsvFormat = enum(u8) {
     trade_republic = 2,
     scalable_capital = 3,
     revolut = 4,
+    n26 = 5,
+    /// Any other bank: columns the user named once, saved per header line.
+    custom = 6,
 
     pub fn name(self: CsvFormat) []const u8 {
         return switch (self) {
@@ -27,6 +31,8 @@ pub const CsvFormat = enum(u8) {
             .trade_republic => "trade_republic",
             .scalable_capital => "scalable_capital",
             .revolut => "revolut",
+            .n26 => "n26",
+            .custom => "custom",
         };
     }
 };
@@ -37,9 +43,20 @@ pub fn detectCsvFormat(data: []const u8) CsvFormat {
     const check_len = @min(data.len, 1024);
     const header = data[0..check_len];
 
-    // Comdirect: German, semicolons, starts with "Buchungstag" or metadata rows
-    if (containsAscii(header, "Buchungstag") or containsAscii(header, "Umsatz in EUR")) {
+    // Comdirect: its amount column is always "Umsatz in EUR". "Buchungstag"
+    // alone is in other banks' exports too (Sparkasse).
+    if (containsAscii(header, "Umsatz in EUR")) {
         return .comdirect;
+    }
+
+    // N26: "Booking Date","Value Date","Partner Name",…,"Amount (EUR)" (older:
+    // "Date","Payee",…). German export: "Betrag (EUR)" next to the partner.
+    // Legacy DKB also has "Betrag (EUR)" and "Verwendungszweck", so the partner
+    // or payee column has to be there too.
+    if ((containsAscii(header, "Amount (EUR)") or containsAscii(header, "Betrag (EUR)")) and
+        (containsAscii(header, "Partner") or containsAscii(header, "\"Payee\"") or containsAscii(header, ",Payee,")))
+    {
+        return .n26;
     }
 
     // Revolut (personal account statement, "Excel" export that is CSV):
@@ -62,8 +79,9 @@ pub fn detectCsvFormat(data: []const u8) CsvFormat {
         return .scalable_capital;
     }
 
-    // Fallback: check if semicolons with dd.MM.yyyy → likely Comdirect
-    if (containsSemicolon(header) and containsGermanDate(header)) {
+    // Fallback: no header line, semicolons with dd.MM.yyyy → likely Comdirect.
+    // A file with a header goes to the column mapping instead.
+    if (containsSemicolon(header) and containsGermanDate(header) and findHeader(data) == null) {
         return .comdirect;
     }
 
@@ -82,13 +100,17 @@ pub fn parseCsv(
         .comdirect => parseComdirectCsv(data, out_txns, out_result),
         .trade_republic => parseTradeRepublicCsv(data, out_txns, out_result),
         .scalable_capital => parseScalableCapitalCsv(data, out_txns, out_result),
-        .revolut => {
-            var cursor = ParseCursor{ .format = .revolut };
-            parseRevolutBatch(data, &cursor, out_txns, out_result);
+        .revolut, .n26 => {
+            var cursor = ParseCursor{ .format = format };
+            parseCsvBatch(data, &cursor, out_txns, out_result);
         },
+        .custom => unreachable, // never detected by content
         .unknown => {
-            // Try Comdirect as default
-            parseComdirectCsv(data, out_txns, out_result);
+            // A file with a header goes to the column step; only a headerless
+            // one is tried as Comdirect, as before.
+            if (findHeader(data) != null) {
+                out_result.* = .{ .total_rows = 0, .imported = 0, .skipped_duplicates = 0, .errors = 0 };
+            } else parseComdirectCsv(data, out_txns, out_result);
         },
     }
 
@@ -105,7 +127,28 @@ pub const ParseCursor = struct {
     header_found: bool = false,
     /// Revolut: where its columns are, read from the header line.
     revolut: RevolutCols = .{},
+    /// N26 (from its header) and custom (saved by the user): the columns.
+    mapping: Mapping = .{},
+    /// Custom: the account the bookings go into.
+    account: [64]u8 = undefined,
+    account_len: u8 = 0,
+    /// Lines read so far (custom: the header is at `mapping.header`).
+    line_no: u32 = 0,
+
+    pub fn accountSlice(self: *const ParseCursor) []const u8 {
+        return self.account[0..self.account_len];
+    }
 };
+
+/// Parse with a cursor already set up (a saved column mapping), else like
+/// `parseCsv`. One batch: fills `out_txns` at most.
+pub fn parseCsvWith(data: []const u8, cursor: *ParseCursor, out_txns: []Transaction, out_result: *ImportResult) CsvFormat {
+    if (cursor.format == .custom) {
+        parseCsvBatch(data, cursor, out_txns, out_result);
+        return .custom;
+    }
+    return parseCsv(data, out_txns, out_result);
+}
 
 /// Parse CSV in batches. Caller loops until cursor.byte_offset >= data.len.
 /// On each call, fills out_txns up to capacity, then saves position in cursor.
@@ -116,8 +159,8 @@ pub fn parseCsvBatch(
     out_txns: []Transaction,
     out_result: *ImportResult,
 ) void {
-    // Detect format on first call
-    if (cursor.byte_offset == 0) {
+    // Detect format on first call (a saved mapping comes set up already)
+    if (cursor.byte_offset == 0 and cursor.format == .unknown) {
         cursor.format = detectCsvFormat(data);
     }
 
@@ -126,7 +169,11 @@ pub fn parseCsvBatch(
         .trade_republic => parseTRBatch(data, cursor, out_txns, out_result),
         .scalable_capital => parseScalableBatch(data, cursor, out_txns, out_result),
         .revolut => parseRevolutBatch(data, cursor, out_txns, out_result),
-        .unknown => parseComdirectBatch(data, cursor, out_txns, out_result),
+        .n26, .custom => parseMappedBatch(data, cursor, out_txns, out_result),
+        .unknown => if (findHeader(data) != null) {
+            out_result.* = .{ .total_rows = 0, .imported = 0, .skipped_duplicates = 0, .errors = 0 };
+            cursor.byte_offset = data.len;
+        } else parseComdirectBatch(data, cursor, out_txns, out_result),
     }
 }
 
@@ -556,6 +603,408 @@ fn parseRevolutBatch(
                 out_result.imported += 1;
             },
             .skip => {},
+            .bad => out_result.errors += 1,
+        }
+    }
+    cursor.byte_offset = data.len;
+}
+
+// ============================================================
+// Mapped CSV: N26 and any other bank
+// ============================================================
+
+/// Most columns a mapped CSV may have (Sparkasse: 17).
+pub const max_cols = 32;
+
+/// Where the columns are: found by name in N26's header, or told once by the
+/// user for a bank wimg has no parser for (saved per header line, see
+/// `headerKey`). Lines before `header` are the bank's own notes.
+pub const Mapping = struct {
+    sep: u8 = ',',
+    header: u32 = 0,
+    date: u8 = 0,
+    amount: u8 = 1,
+    text: u8 = 2,
+    /// Payer or payee, put in front of the text ("NAME · text").
+    name: u8 = none,
+
+    pub const none: u8 = 255;
+};
+
+/// Split a line into at most `out.len` fields; quoted fields may hold the separator.
+pub fn splitFields(line: []const u8, sep: u8, out: [][]const u8) usize {
+    var count: usize = 0;
+    var pos: usize = 0;
+    while (pos <= line.len and count < out.len) {
+        if (pos < line.len and line[pos] == '"') {
+            const start = pos + 1;
+            pos += 1;
+            while (pos < line.len) {
+                if (line[pos] == '"') {
+                    if (pos + 1 < line.len and line[pos + 1] == '"') pos += 2 else break;
+                } else pos += 1;
+            }
+            out[count] = line[start..pos];
+            count += 1;
+            if (pos < line.len) pos += 1; // closing quote
+            while (pos < line.len and line[pos] != sep) : (pos += 1) {}
+            if (pos >= line.len) break;
+            pos += 1;
+        } else {
+            const start = pos;
+            while (pos < line.len and line[pos] != sep) : (pos += 1) {}
+            out[count] = line[start..pos];
+            count += 1;
+            if (pos >= line.len) break;
+            pos += 1;
+        }
+    }
+    return count;
+}
+
+/// The header line of a CSV: the first line with at least three fields whose
+/// next line has as many fields and a date in one of them. Null when there is
+/// none (no header, or not a CSV).
+pub const Header = struct { sep: u8, line: u32, fields: u8, start: usize, end: usize };
+
+pub fn findHeader(data: []const u8) ?Header {
+    var best: ?Header = null;
+    for ([_]u8{ ';', ',', '\t' }) |sep| {
+        var pos: usize = 0;
+        var line_no: u32 = 0;
+        var prev: ?Header = null;
+        while (pos < data.len and line_no < 60) : (line_no += 1) {
+            const start = pos;
+            while (pos < data.len and data[pos] != '\n') : (pos += 1) {}
+            const end = pos;
+            if (pos < data.len) pos += 1;
+            const line = lineAt(data, start, end);
+            if (line.len == 0) continue;
+            var f: [max_cols][]const u8 = undefined;
+            var n = splitFields(line, sep, &f);
+            // A trailing separator ("…;-54,00;") is no extra column.
+            while (n > 0 and trim(f[n - 1]).len == 0) n -= 1;
+            if (prev) |h| {
+                if (n == h.fields and rowHasDate(f[0..n])) {
+                    if (best == null or h.line < best.?.line or (h.line == best.?.line and h.fields > best.?.fields)) best = h;
+                    break;
+                }
+            }
+            prev = if (n >= 3 and !rowHasDate(f[0..n])) .{ .sep = sep, .line = line_no, .fields = @intCast(n), .start = start, .end = end } else null;
+        }
+    }
+    return best;
+}
+
+fn lineAt(data: []const u8, start: usize, end: usize) []const u8 {
+    var line = std.mem.trimEnd(u8, data[start..end], "\r");
+    if (start == 0 and std.mem.startsWith(u8, line, "\xef\xbb\xbf")) line = line[3..];
+    return line;
+}
+
+fn rowHasDate(fields: []const []const u8) bool {
+    for (fields) |f| if (parseAnyDate(trim(f)) != null) return true;
+    return false;
+}
+
+/// The settings key a mapping is saved under: the header line, hashed.
+pub fn headerKey(data: []const u8, h: Header, out: *[25]u8) []const u8 {
+    const line = lineAt(data, h.start, h.end);
+    const v = std.hash.Fnv1a_64.hash(line);
+    return std.fmt.bufPrint(out, "csv_map.{x:0>16}", .{v}) catch unreachable;
+}
+
+/// "1|semicolon|3|0|4|2|-|Sparkasse": version, separator, header line, date,
+/// amount, text, name (or -), account (the rest, may hold anything).
+pub fn encodeMapping(m: Mapping, account: []const u8, out: []u8) ?[]const u8 {
+    const sep_name = switch (m.sep) {
+        ';' => "semicolon",
+        '\t' => "tab",
+        else => "comma",
+    };
+    var name_buf: [4]u8 = undefined;
+    const name = if (m.name == Mapping.none) "-" else std.fmt.bufPrint(&name_buf, "{d}", .{m.name}) catch return null;
+    return std.fmt.bufPrint(out, "1|{s}|{d}|{d}|{d}|{d}|{s}|{s}", .{ sep_name, m.header, m.date, m.amount, m.text, name, account }) catch null;
+}
+
+pub fn decodeMapping(s: []const u8, cursor: *ParseCursor) bool {
+    var it = std.mem.splitScalar(u8, s, '|');
+    if (!std.mem.eql(u8, it.next() orelse return false, "1")) return false;
+    const sep_name = it.next() orelse return false;
+    var m = Mapping{ .sep = if (std.mem.eql(u8, sep_name, "semicolon")) ';' else if (std.mem.eql(u8, sep_name, "tab")) '\t' else ',' };
+    m.header = std.fmt.parseInt(u32, it.next() orelse return false, 10) catch return false;
+    m.date = std.fmt.parseInt(u8, it.next() orelse return false, 10) catch return false;
+    m.amount = std.fmt.parseInt(u8, it.next() orelse return false, 10) catch return false;
+    m.text = std.fmt.parseInt(u8, it.next() orelse return false, 10) catch return false;
+    const name = it.next() orelse return false;
+    m.name = if (std.mem.eql(u8, name, "-")) Mapping.none else std.fmt.parseInt(u8, name, 10) catch return false;
+    if (m.date >= max_cols or m.amount >= max_cols or m.text >= max_cols or (m.name != Mapping.none and m.name >= max_cols)) return false;
+    const account = it.rest();
+    if (account.len == 0) return false;
+    cursor.* = .{ .format = .custom, .mapping = m };
+    const n: u8 = @intCast(@min(account.len, cursor.account.len));
+    @memcpy(cursor.account[0..n], account[0..n]);
+    cursor.account_len = n;
+    return true;
+}
+
+/// N26's columns, by name (English and German export, old and new layout).
+fn n26Header(line: []const u8) Mapping {
+    var m = Mapping{ .sep = if (std.mem.indexOfScalar(u8, line, ';') != null) ';' else ',' };
+    var f: [max_cols][]const u8 = undefined;
+    const n = splitFields(line, m.sep, &f);
+    for (f[0..n], 0..) |raw, i| {
+        const h = trim(raw);
+        const idx: u8 = @intCast(i);
+        if (eqAny(h, &.{ "Booking Date", "Date", "Buchungsdatum", "Datum" })) m.date = idx;
+        if (eqAny(h, &.{ "Amount (EUR)", "Betrag (EUR)" })) m.amount = idx;
+        if (eqAny(h, &.{ "Payment Reference", "Verwendungszweck" })) m.text = idx;
+        if (eqAny(h, &.{ "Partner Name", "Payee", "Empfänger", "Name des Partners", "Partnername" })) m.name = idx;
+    }
+    return m;
+}
+
+/// A first guess for a CSV wimg doesn't know, shown to the user to correct:
+/// by the header's names, else by what the first rows look like.
+pub fn guessMapping(data: []const u8, h: Header) Mapping {
+    var m = Mapping{ .sep = h.sep, .header = h.line, .date = Mapping.none, .amount = Mapping.none, .text = Mapping.none };
+    var f: [max_cols][]const u8 = undefined;
+    const n = splitFields(lineAt(data, h.start, h.end), h.sep, &f);
+    var names: [max_cols][]const u8 = undefined;
+    for (f[0..n], 0..) |raw, i| names[i] = trim(raw);
+
+    // Rows after the header, to check the columns' contents.
+    var rows: [5][max_cols][]const u8 = undefined;
+    var row_n: [5]usize = undefined;
+    var nrows: usize = 0;
+    var pos = if (h.end < data.len) h.end + 1 else data.len;
+    while (pos < data.len and nrows < rows.len) {
+        const start = pos;
+        while (pos < data.len and data[pos] != '\n') : (pos += 1) {}
+        const line = lineAt(data, start, pos);
+        if (pos < data.len) pos += 1;
+        if (line.len == 0) continue;
+        row_n[nrows] = splitFields(line, h.sep, &rows[nrows]);
+        if (row_n[nrows] == n) nrows += 1;
+    }
+    const Probe = struct {
+        fn all(r: []const [max_cols][]const u8, cnt: []const usize, col: usize, comptime what: enum { date, amount }) bool {
+            if (r.len == 0) return false;
+            for (r, cnt) |row, c| {
+                if (col >= c) return false;
+                const v = trim(row[col]);
+                const ok = switch (what) {
+                    .date => parseAnyDate(v) != null,
+                    .amount => v.len > 0 and parseAnyAmount(v) != null and parseAnyDate(v) == null,
+                };
+                if (!ok) return false;
+            }
+            return true;
+        }
+    };
+    const rs = rows[0..nrows];
+    const cs = row_n[0..nrows];
+
+    // By name first, checked against the rows.
+    for (names[0..n], 0..) |nm, i| {
+        const idx: u8 = @intCast(i);
+        if (m.date == Mapping.none and nameHas(nm, &.{ "buchungstag", "buchungsdatum", "booking date", "datum", "date" }) and
+            !nameHas(nm, &.{ "valuta", "wert", "value" }) and Probe.all(rs, cs, i, .date)) m.date = idx;
+        if (m.amount == Mapping.none and nameHas(nm, &.{ "betrag", "amount", "umsatz", "summe" }) and
+            !nameHas(nm, &.{ "original", "fremd", "foreign" }) and Probe.all(rs, cs, i, .amount)) m.amount = idx;
+        if (m.name == Mapping.none and nameHas(nm, &.{ "empfänger", "empfaenger", "auftraggeber", "begünstigter", "beguenstigter", "payee", "partner", "name", "counterparty" }) and
+            !nameHas(nm, &.{ "konto", "account", "iban" })) m.name = idx;
+    }
+    // Text: the best-named column ("Verwendungszweck" says more than
+    // "Buchungstext", which is only LASTSCHRIFT or GUTSCHRIFT).
+    for ([_][]const u8{ "verwendungszweck", "description", "beschreibung", "reference", "buchungstext", "text", "details", "memo" }) |word| {
+        if (m.text != Mapping.none) break;
+        for (names[0..n], 0..) |nm, i| {
+            if (i != m.name and std.ascii.findIgnoreCase(nm, word) != null) {
+                m.text = @intCast(i);
+                break;
+            }
+        }
+    }
+    // Else by content: the first column with dates, the first with amounts.
+    for (0..n) |i| {
+        if (m.date == Mapping.none and Probe.all(rs, cs, i, .date)) m.date = @intCast(i);
+    }
+    for (0..n) |i| {
+        if (m.amount == Mapping.none and i != m.date and Probe.all(rs, cs, i, .amount)) m.amount = @intCast(i);
+    }
+    // Text: the longest column left.
+    if (m.text == Mapping.none) {
+        var best_len: usize = 0;
+        for (0..n) |i| {
+            if (i == m.date or i == m.amount or i == m.name) continue;
+            var total: usize = 0;
+            for (rs, cs) |row, c| if (i < c) {
+                total += trim(row[i]).len;
+            };
+            if (total > best_len) {
+                best_len = total;
+                m.text = @intCast(i);
+            }
+        }
+    }
+    if (m.name == m.text) m.name = Mapping.none;
+    if (m.date == Mapping.none) m.date = 0;
+    if (m.amount == Mapping.none) m.amount = 0;
+    if (m.text == Mapping.none) m.text = 0;
+    return m;
+}
+
+fn nameHas(name: []const u8, words: []const []const u8) bool {
+    for (words) |w| if (std.ascii.findIgnoreCase(name, w) != null) return true;
+    return false;
+}
+
+/// "31.12.2026", "31.12.26", "2026-12-31" (also with a time after it), "31/12/2026".
+pub fn parseAnyDate(s: []const u8) ?Date {
+    const v = stripQuotes(trim(s));
+    if (parseGermanDate(v)) |d| return d;
+    if (parseIsoDate(v)) |d| return d;
+    if (v.len >= 8 and (v.len == 8 or v[8] == ' ') and v[2] == '.' and v[5] == '.') {
+        const day = parseTwoDigit(v[0..2]) orelse return null;
+        const month = parseTwoDigit(v[3..5]) orelse return null;
+        const yy = parseTwoDigit(v[6..8]) orelse return null;
+        if (month < 1 or month > 12 or day < 1 or day > 31) return null;
+        return Date{ .year = 2000 + @as(u16, yy), .month = month, .day = day };
+    }
+    if (v.len >= 10 and v[2] == '/' and v[5] == '/') {
+        const day = parseTwoDigit(v[0..2]) orelse return null;
+        const month = parseTwoDigit(v[3..5]) orelse return null;
+        const year = parseFourDigit(v[6..10]) orelse return null;
+        if (month < 1 or month > 12 or day < 1 or day > 31) return null;
+        return Date{ .year = year, .month = month, .day = day };
+    }
+    return null;
+}
+
+/// "-1.234,56", "-1,234.56", "12,50 €", "EUR -3.10", "12,50-" (minus behind).
+pub fn parseAnyAmount(s: []const u8) ?i64 {
+    var buf: [48]u8 = undefined;
+    var n: usize = 0;
+    var minus_behind = false;
+    const v = stripQuotes(trim(s));
+    var i: usize = 0;
+    while (i < v.len) : (i += 1) {
+        const ch = v[i];
+        if ((ch >= '0' and ch <= '9') or ch == '.' or ch == ',' or ch == '+') {
+            if (n >= buf.len) return null;
+            buf[n] = ch;
+            n += 1;
+        } else if (ch == '-') {
+            if (n == 0) {
+                buf[0] = '-';
+                n = 1;
+            } else minus_behind = true;
+        } else if (ch == ' ' or ch == '\'') {
+            // spaces, thousands apostrophe
+        } else if (std.ascii.isAlphabetic(ch)) {
+            // Only the currency: "EUR". Other letters make it text ("REWE 2026").
+            if (i + 3 > v.len or !std.ascii.eqlIgnoreCase(v[i .. i + 3], "EUR")) return null;
+            i += 2;
+        } else if (std.mem.startsWith(u8, v[i..], "\xe2\x82\xac")) {
+            i += 2; // €
+        } else if (std.mem.startsWith(u8, v[i..], "\xc2\xa0")) {
+            i += 1; // no-break space
+        } else return null;
+    }
+    const num = buf[0..n];
+    var digits: usize = 0;
+    for (num) |ch| if (ch >= '0' and ch <= '9') {
+        digits += 1;
+    };
+    // No digits, or more than any amount has (an IBAN, a reference number).
+    if (digits == 0 or digits > 13) return null;
+    const comma = std.mem.lastIndexOfScalar(u8, num, ',');
+    const dot = std.mem.lastIndexOfScalar(u8, num, '.');
+    var german = comma != null and (dot == null or comma.? > dot.?);
+    // One separator with three digits after it is a thousands separator
+    // ("1.234", "1,234"): bank amounts never have three decimals.
+    const only: ?usize = if (comma != null and dot == null and std.mem.count(u8, num, ",") == 1) comma else if (dot != null and comma == null and std.mem.count(u8, num, ".") == 1) dot else null;
+    if (only) |at| if (num.len - at - 1 == 3) {
+        german = num[at] == '.';
+    };
+    var cents = (if (german) parseGermanAmount(num) else parseEnglishAmount(num)) orelse return null;
+    if (minus_behind and cents > 0) cents = -cents;
+    return cents;
+}
+
+const MappedRow = union(enum) { txn: Transaction, skip, bad };
+
+fn parseMappedLine(line: []const u8, m: Mapping, account: []const u8) MappedRow {
+    var f: [max_cols][]const u8 = undefined;
+    const n = splitFields(line, m.sep, &f);
+    var need = @max(m.date, @max(m.amount, m.text));
+    if (m.name != Mapping.none) need = @max(need, m.name);
+    // A summary or footer line ("Kontostand", "Summe") is shorter: not a booking.
+    if (n <= need) return .skip;
+    const date = parseAnyDate(f[m.date]) orelse return .bad;
+    const amount = parseAnyAmount(f[m.amount]) orelse return .bad;
+    // N26 writes "-" for an empty reference.
+    const raw_text = trim(f[m.text]);
+    const text = if (std.mem.eql(u8, raw_text, "-")) "" else raw_text;
+    const name = if (m.name != Mapping.none) trim(f[m.name]) else "";
+    var buf: [256]u8 = undefined;
+    const desc = if (text.len == 0) name else booking.withName(name, text, &buf);
+
+    var txn: Transaction = undefined;
+    txn.date = date;
+    txn.amount_cents = amount;
+    txn.currency = "EUR".*;
+    txn.category = .uncategorized;
+    setAccount(&txn, account);
+    txn.description_len = @intCast(toUtf8(&txn.description, desc));
+    txn.id = computeHash(date, desc, amount, txn.accountSlice());
+    return .{ .txn = txn };
+}
+
+fn parseMappedBatch(
+    data: []const u8,
+    cursor: *ParseCursor,
+    out_txns: []Transaction,
+    out_result: *ImportResult,
+) void {
+    out_result.* = .{ .total_rows = 0, .imported = 0, .skipped_duplicates = 0, .errors = 0 };
+    var pos = cursor.byte_offset;
+    var txn_idx: u32 = 0;
+    while (pos < data.len) {
+        const line_start = pos;
+        while (pos < data.len and data[pos] != '\n') : (pos += 1) {}
+        const line_end = pos;
+        if (pos < data.len) pos += 1;
+        const line = lineAt(data, line_start, line_end);
+        const line_no = cursor.line_no;
+        if (txn_idx >= out_txns.len) {
+            cursor.byte_offset = line_start;
+            return;
+        }
+        cursor.line_no += 1;
+        if (line.len == 0) continue;
+        if (cursor.format == .n26 and !cursor.header_found) {
+            // The header wherever it is (a bank may put notes above it).
+            cursor.header_found = true;
+            if (findHeader(data)) |h| {
+                cursor.mapping = n26Header(lineAt(data, h.start, h.end));
+                cursor.mapping.header = h.line;
+            } else {
+                cursor.mapping = n26Header(line);
+                cursor.mapping.header = line_no;
+            }
+        }
+        if (line_no <= cursor.mapping.header) continue;
+        out_result.total_rows += 1;
+        const account = if (cursor.format == .custom) cursor.accountSlice() else "n26";
+        switch (parseMappedLine(line, cursor.mapping, account)) {
+            .txn => |t| {
+                out_txns[txn_idx] = t;
+                txn_idx += 1;
+                out_result.imported += 1;
+            },
+            .skip => out_result.total_rows -= 1,
             .bad => out_result.errors += 1,
         }
     }
@@ -1800,4 +2249,188 @@ test "revolut: German header and comma amounts" {
     try std.testing.expectEqual(CsvFormat.revolut, parseCsv(csv, &txns, &result));
     try std.testing.expectEqual(@as(u32, 1), result.imported);
     try std.testing.expectEqual(@as(i64, -1250), txns[0].amount_cents);
+}
+
+// --- N26 and mapped CSV ---
+
+test "N26: current English export" {
+    const csv =
+        \\"Booking Date","Value Date","Partner Name","Partner Iban","Type","Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"
+        \\"2026-11-03","2026-11-03","REWE Markt GmbH","","Presentment","-","Main Account","-23.45","","",""
+        \\"2026-11-01","2026-11-01","Muster GmbH","DE00123","Credit Transfer","Gehalt November","Main Account","2500.00","","",""
+        \\
+    ;
+    var txns: [4]Transaction = undefined;
+    var result: ImportResult = undefined;
+    try std.testing.expectEqual(CsvFormat.n26, parseCsv(csv, &txns, &result));
+    try std.testing.expectEqual(@as(u32, 2), result.imported);
+    try std.testing.expectEqual(@as(i64, -2345), txns[0].amount_cents);
+    try std.testing.expectEqualStrings("REWE Markt GmbH", txns[0].descriptionSlice());
+    try std.testing.expectEqualStrings("Muster GmbH · Gehalt November", txns[1].descriptionSlice());
+    try std.testing.expectEqualStrings("n26", txns[1].accountSlice());
+    try std.testing.expectEqual(@as(u8, 11), txns[1].date.month);
+}
+
+test "N26: older export (Date, Payee)" {
+    const csv =
+        \\"Date","Payee","Account number","Transaction type","Payment reference","Amount (EUR)","Amount (Foreign Currency)","Type Foreign Currency","Exchange Rate"
+        \\"2024-05-02","Spotify","","MasterCard Payment","","-9.99","-9.99","EUR","1.0"
+        \\
+    ;
+    var txns: [2]Transaction = undefined;
+    var result: ImportResult = undefined;
+    try std.testing.expectEqual(CsvFormat.n26, parseCsv(csv, &txns, &result));
+    try std.testing.expectEqual(@as(u32, 1), result.imported);
+    try std.testing.expectEqual(@as(i64, -999), txns[0].amount_cents);
+    try std.testing.expectEqualStrings("Spotify", txns[0].descriptionSlice());
+}
+
+const sparkasse_csv =
+    "\"Auftragskonto\";\"Buchungstag\";\"Valutadatum\";\"Buchungstext\";\"Verwendungszweck\";\"Beguenstigter/Zahlungspflichtiger\";\"Kontonummer/IBAN\";\"BIC (SWIFT-Code)\";\"Betrag\";\"Waehrung\";\"Info\"\n" ++
+    "\"DE00100500000000000000\";\"03.12.26\";\"03.12.26\";\"LASTSCHRIFT\";\"Strom Dezember\";\"Gruenstrom AG\";\"DE001\";\"XXX\";\"-54,00\";\"EUR\";\"Umsatz gebucht\"\n" ++
+    "\"DE00100500000000000000\";\"01.12.26\";\"01.12.26\";\"GUTSCHRIFT\";\"Lohn 11/26\";\"Muster GmbH\";\"DE002\";\"XXX\";\"2.100,00\";\"EUR\";\"Umsatz gebucht\"\n";
+
+test "a Sparkasse CSV is not taken for Comdirect" {
+    try std.testing.expectEqual(CsvFormat.unknown, detectCsvFormat(sparkasse_csv));
+}
+
+test "findHeader: after the bank's own lines, any separator" {
+    const csv = "Kontoauszug;Girokonto\n\nZeitraum;01.11.2026 - 30.11.2026\n" ++ sparkasse_csv;
+    const h = findHeader(csv).?;
+    try std.testing.expectEqual(@as(u8, ';'), h.sep);
+    try std.testing.expectEqual(@as(u32, 3), h.line);
+    try std.testing.expectEqual(@as(u8, 11), h.fields);
+    try std.testing.expect(findHeader("no csv here") == null);
+    try std.testing.expect(findHeader("01.12.2026;a;-1,00\n02.12.2026;b;-2,00\n") == null);
+}
+
+test "guessMapping: Sparkasse by header names" {
+    const h = findHeader(sparkasse_csv).?;
+    const m = guessMapping(sparkasse_csv, h);
+    try std.testing.expectEqual(@as(u8, 1), m.date);
+    try std.testing.expectEqual(@as(u8, 8), m.amount);
+    try std.testing.expectEqual(@as(u8, 4), m.text); // Verwendungszweck, not Buchungstext
+    try std.testing.expectEqual(@as(u8, 5), m.name);
+}
+
+test "guessMapping: no useful names, by content" {
+    const csv = "a,b,c,d\n2026-12-01,x,Coffee shop Berlin,-3.50\n2026-12-02,y,Bakery,-2.10\n";
+    const m = guessMapping(csv, findHeader(csv).?);
+    try std.testing.expectEqual(@as(u8, 0), m.date);
+    try std.testing.expectEqual(@as(u8, 3), m.amount);
+    try std.testing.expectEqual(@as(u8, 2), m.text);
+}
+
+test "custom mapping: saved, read back, parsed" {
+    const h = findHeader(sparkasse_csv).?;
+    const m = guessMapping(sparkasse_csv, h);
+    var buf: [128]u8 = undefined;
+    const saved = encodeMapping(m, "Sparkasse|Köln", &buf).?;
+    var cursor = ParseCursor{};
+    try std.testing.expect(decodeMapping(saved, &cursor));
+    try std.testing.expectEqualStrings("Sparkasse|Köln", cursor.accountSlice());
+
+    var c2 = ParseCursor{};
+    _ = decodeMapping(saved, &c2);
+    var txns: [4]Transaction = undefined;
+    var result: ImportResult = undefined;
+    try std.testing.expectEqual(CsvFormat.custom, parseCsvWith(sparkasse_csv, &c2, &txns, &result));
+    try std.testing.expectEqual(@as(u32, 2), result.imported);
+    try std.testing.expectEqual(@as(u32, 0), result.errors);
+    try std.testing.expectEqual(@as(i64, -5400), txns[0].amount_cents);
+    try std.testing.expectEqual(@as(i64, 210000), txns[1].amount_cents);
+    try std.testing.expectEqual(@as(u16, 2026), txns[0].date.year);
+    try std.testing.expectEqualStrings("Gruenstrom AG · Strom Dezember", txns[0].descriptionSlice());
+    try std.testing.expectEqualStrings("Sparkasse|Köln", txns[0].accountSlice());
+}
+
+test "custom mapping: a broken value is refused" {
+    var cursor = ParseCursor{};
+    try std.testing.expect(!decodeMapping("", &cursor));
+    try std.testing.expect(!decodeMapping("2|comma|0|0|1|2|-|x", &cursor));
+    try std.testing.expect(!decodeMapping("1|comma|0|99|1|2|-|x", &cursor));
+    try std.testing.expect(!decodeMapping("1|comma|0|0|1|2|-|", &cursor));
+}
+
+test "headerKey: same header, same key" {
+    const a = "x\n" ++ sparkasse_csv;
+    var k1: [25]u8 = undefined;
+    var k2: [25]u8 = undefined;
+    const s1 = headerKey(sparkasse_csv, findHeader(sparkasse_csv).?, &k1);
+    const s2 = headerKey(a, findHeader(a).?, &k2);
+    try std.testing.expectEqualStrings(s1, s2);
+    try std.testing.expect(std.mem.startsWith(u8, s1, "csv_map."));
+}
+
+test "parseAnyAmount: the ways banks write amounts" {
+    try std.testing.expectEqual(@as(i64, -123456), parseAnyAmount("-1.234,56").?);
+    try std.testing.expectEqual(@as(i64, -123456), parseAnyAmount("-1,234.56").?);
+    try std.testing.expectEqual(@as(i64, 1250), parseAnyAmount("12,50 €").?);
+    try std.testing.expectEqual(@as(i64, -310), parseAnyAmount("EUR -3.10").?);
+    try std.testing.expectEqual(@as(i64, -1250), parseAnyAmount("12,50-").?);
+    try std.testing.expectEqual(@as(i64, 500), parseAnyAmount("\"5\"").?);
+    try std.testing.expect(parseAnyAmount("") == null);
+    try std.testing.expect(parseAnyAmount("EUR") == null);
+    try std.testing.expect(parseAnyAmount("1/2") == null);
+}
+
+test "parseAnyDate: the ways banks write dates" {
+    try std.testing.expectEqual(@as(u8, 31), parseAnyDate("31.12.2026").?.day);
+    try std.testing.expectEqual(@as(u16, 2026), parseAnyDate("31.12.26").?.year);
+    try std.testing.expectEqual(@as(u8, 12), parseAnyDate("2026-12-31 10:00:00").?.month);
+    try std.testing.expectEqual(@as(u8, 12), parseAnyDate("31/12/2026").?.month);
+    try std.testing.expect(parseAnyDate("Buchungstag") == null);
+    try std.testing.expect(parseAnyDate("31.13.26") == null);
+}
+
+test "splitFields: more than ten columns, quoted separators" {
+    var f: [max_cols][]const u8 = undefined;
+    const n = splitFields("a;\"b;c\";d;e;f;g;h;i;j;k;l;m", ';', &f);
+    try std.testing.expectEqual(@as(usize, 12), n);
+    try std.testing.expectEqualStrings("b;c", f[1]);
+    try std.testing.expectEqualStrings("m", f[11]);
+    try std.testing.expectEqual(@as(usize, 3), splitFields("a,,", ',', &f));
+}
+
+test "parseAnyAmount: long numbers, words and thousands separators" {
+    try std.testing.expect(parseAnyAmount("DE89370400440532013000") == null);
+    try std.testing.expect(parseAnyAmount("REWE 2026") == null);
+    try std.testing.expectEqual(@as(i64, 123400), parseAnyAmount("1.234").?);
+    try std.testing.expectEqual(@as(i64, 123400), parseAnyAmount("1,234").?);
+    try std.testing.expectEqual(@as(i64, -1050), parseAnyAmount("-10,50 \xe2\x82\xac").?);
+    try std.testing.expectEqual(@as(i64, 1050), parseAnyAmount("10.50\xc2\xa0EUR").?);
+}
+
+test "guessMapping: an IBAN column before an unnamed amount doesn't crash" {
+    const csv = "Konto;Datum;Text;Wert\nDE89370400440532013000;01.12.2026;Miete;-800,00\nDE89370400440532013000;02.12.2026;Strom;-50,00\n";
+    const m = guessMapping(csv, findHeader(csv).?);
+    try std.testing.expectEqual(@as(u8, 1), m.date);
+    try std.testing.expectEqual(@as(u8, 3), m.amount);
+}
+
+test "findHeader: rows ending in a separator" {
+    const h = findHeader("Datum;Text;Betrag;\n01.12.2026;Miete;-800,00;\n").?;
+    try std.testing.expectEqual(@as(u32, 0), h.line);
+    try std.testing.expectEqual(@as(u8, 3), h.fields);
+}
+
+test "legacy DKB is not N26, and an unknown file with a header gives no rows" {
+    const dkb = "\"Kontonummer:\";\"DE00 1203 0000\";\n\n\"Buchungstag\";\"Wertstellung\";\"Buchungstext\";\"Auftraggeber / Beguenstigter\";\"Verwendungszweck\";\"Kontonummer\";\"BLZ\";\"Betrag (EUR)\";\n" ++
+        "\"01.12.2026\";\"01.12.2026\";\"Lastschrift\";\"Gruenstrom\";\"Strom\";\"DE001\";\"XXX\";\"-54,00\";\n";
+    try std.testing.expectEqual(CsvFormat.unknown, detectCsvFormat(dkb));
+    var txns: [4]Transaction = undefined;
+    var result: ImportResult = undefined;
+    _ = parseCsv(dkb, &txns, &result);
+    try std.testing.expectEqual(@as(u32, 0), result.imported);
+    try std.testing.expect(findHeader(dkb) != null);
+}
+
+test "N26 with a line above the header" {
+    const csv = "N26 export\n\"Booking Date\",\"Partner Name\",\"Payment Reference\",\"Amount (EUR)\"\n\"2026-11-03\",\"REWE\",\"-\",\"-23.45\"\n";
+    var txns: [2]Transaction = undefined;
+    var result: ImportResult = undefined;
+    try std.testing.expectEqual(CsvFormat.n26, parseCsv(csv, &txns, &result));
+    try std.testing.expectEqual(@as(u32, 1), result.imported);
+    try std.testing.expectEqual(@as(u32, 0), result.errors);
+    try std.testing.expectEqual(@as(i64, -2345), txns[0].amount_cents);
 }

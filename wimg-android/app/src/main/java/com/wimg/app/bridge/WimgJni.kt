@@ -32,6 +32,8 @@ object WimgJni {
     external fun nativeImportCsv(data: ByteArray): String?
     external fun nativeParseStatement(data: ByteArray): String?
     external fun nativeImportStatement(data: ByteArray): String?
+    external fun nativeCsvColumns(data: ByteArray): String?
+    external fun nativeCsvSaveMapping(data: ByteArray, date: Int, amount: Int, text: Int, name: Int, account: String): Int
 
     // Accounts
     external fun nativeGetAccounts(): String?

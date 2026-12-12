@@ -20,6 +20,9 @@ in the band (moments, Rückblick opener cards), Pending transactions
 Gehaltsmonat questions in the Dock ("Ist das dein Gehalt?", period end with
 its Rückblick, extra income, "Hat sich dein Einkommen geändert?" after 7 days
 late; iOS 2026-12-03, `SalaryPrompts.swift`).
+CSV import from any bank (N26 recognised; other banks: name the columns once,
+saved per header line in the synced `settings`, `wimg_csv_columns`; iOS not yet
+compiled locally, 2026-12-12).
 Unkategorisiert by merchant (Übersicht › Unkategorisiert: one category per merchant
 sorts all its bookings, `wimg_get_uncategorized`).
 

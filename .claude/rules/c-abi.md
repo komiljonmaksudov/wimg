@@ -21,6 +21,8 @@ export fn wimg_parse_csv(data: [*]const u8, len: u32) ?[*]const u8
 export fn wimg_import_csv(data: [*]const u8, len: u32) ?[*]const u8
 export fn wimg_parse_statement(data: [*]const u8, len: u32) ?[*]const u8   // MT940/CAMT preview {format,account,total_rows,duplicates,transactions}; null "not a statement"
 export fn wimg_import_statement(data: [*]const u8, len: u32) ?[*]const u8  // into the bank's account (BLZ/IBAN), twins (account, day, amount) skipped; JSON like import_csv
+export fn wimg_csv_columns(data: [*]const u8, len: u32) ?[*]const u8     // CSV wimg has no parser for: {columns,samples,date,amount,text,name(-1),account,saved}; null "no header"
+export fn wimg_csv_save_mapping(data: [*]const u8, len: u32, date: i32, amount: i32, text: i32, name: i32, acct: [*]const u8, acct_len: u32) i32  // synced setting csv_map.<header hash>; parse/import_csv then read such files
 
 // Transactions
 export fn wimg_get_transactions() ?[*]const u8

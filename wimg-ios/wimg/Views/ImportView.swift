@@ -8,7 +8,7 @@ import WimgI18n
 struct ImportView: View {
     var onViewTransactions: (() -> Void)?
 
-    private enum Step { case source, preview, done }
+    private enum Step { case source, columns, preview, done }
 
     private struct Source {
         let format, name, account: String
@@ -24,8 +24,11 @@ struct ImportView: View {
                steps: ["Bei Scalable Capital im Browser anmelden.", "Unter Transaktionen die Umsätze als CSV exportieren.", "Die Datei hier auswählen. Sie bleibt auf deinem Gerät."]),
         Source(format: "revolut", name: "Revolut", account: "Konto (CSV)",
                steps: ["In der Revolut-App das Konto öffnen, dann ⋯ und „Kontoauszug“.", "„Excel“ wählen (das ist eine CSV-Datei) und den Zeitraum.", "Die Datei hier auswählen. Sie bleibt auf deinem Gerät."]),
-        Source(format: "statement", name: "Andere Bank", account: "Kontoauszug als MT940 oder CAMT",
-               steps: ["Im Online-Banking deiner Bank die Umsätze oder Kontoauszüge öffnen.", "Als MT940 (.sta) oder CAMT (.xml) exportieren. Oft heißt das „Export für Finanzsoftware“.", "Die Datei hier auswählen. Sie bleibt auf deinem Gerät."]),
+        Source(format: "n26", name: "N26", account: "Hauptkonto (CSV)",
+               steps: ["Bei N26 im Browser anmelden (app.n26.com).", "Unter „Downloads“ die Umsätze eines Zeitraums als CSV laden.", "Die Datei hier auswählen. Sie bleibt auf deinem Gerät."]),
+        // Any bank: statement files, or a CSV whose columns the user names once.
+        Source(format: "statement", name: "Andere Bank", account: "CSV, MT940 oder CAMT",
+               steps: ["Im Online-Banking deiner Bank die Umsätze öffnen.", "Als CSV, MT940 (.sta) oder CAMT (.xml) exportieren. Oft heißt das „Export für Finanzsoftware“.", "Die Datei hier auswählen. Bei einer CSV sagst du wimg einmal, welche Spalte was ist."]),
     ]
 
     /// A read file waiting for confirmation.
@@ -39,7 +42,31 @@ struct ImportView: View {
         let account: String
     }
 
+    /// A CSV from a bank wimg has no parser for: the user says once which
+    /// column is what; libwimg saves it per header line (wimg_csv_save_mapping).
+    private struct Columns {
+        let fileName: String
+        let data: Data
+        let cols: CsvColumns
+        var date, amount, text, name: Int
+        var account: String
+
+        init(fileName: String, data: Data, cols: CsvColumns) {
+            self.fileName = fileName; self.data = data; self.cols = cols
+            date = cols.date; amount = cols.amount; text = cols.text; name = cols.name; account = cols.account
+        }
+
+        /// "Buchungstag · 03.12.26": the column's name and its first value.
+        func describe(_ i: Int) -> String {
+            guard i >= 0 else { return L("Keine") }
+            let head = i < cols.columns.count && !cols.columns[i].isEmpty ? cols.columns[i] : "#\(i + 1)"
+            let sample = cols.samples.first.flatMap { i < $0.count ? $0[i] : nil } ?? ""
+            return sample.isEmpty ? head : "\(head) · \(sample)"
+        }
+    }
+
     @State private var step: Step = .source
+    @State private var columns: Columns?
     @State private var openHelp: Int?
     @State private var picked: Picked?
     @State private var result: ImportResult?
@@ -54,14 +81,15 @@ struct ImportView: View {
         } sheet: {
             switch step {
             case .source: sourceStep
+            case .columns: columnsStep
             case .preview: previewStep
             case .done: doneStep
             }
         }
         .fileImporter(isPresented: $showPicker, allowedContentTypes: [.commaSeparatedText, .xml, .plainText, .data]) { read($0) }
-        .navigationBarBackButtonHidden(step == .preview)
+        .navigationBarBackButtonHidden(step == .preview || step == .columns)
         .toolbar {
-            if step == .preview {
+            if step == .preview || step == .columns {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { back() } label: { Image(systemName: "chevron.left") }.accessibilityLabel(L("Zurück"))
                 }
@@ -71,7 +99,7 @@ struct ImportView: View {
 
     // MARK: Band
 
-    private var stepIndex: Int { step == .source ? 1 : step == .preview ? 2 : 3 }
+    private var stepIndex: Int { step == .source ? 1 : step == .done ? 3 : 2 }
 
     @ViewBuilder private var stepBand: some View {
         Text(L("Schritt %d von %d", stepIndex, 3)).wimgStyle(WimgType.bandOver).foregroundStyle(Wimg.bandSub)
@@ -82,7 +110,7 @@ struct ImportView: View {
         }
         .padding(.top, 10).padding(.bottom, 14)
         .accessibilityHidden(true)
-        Text(step == .source ? L("Datei wählen") : step == .preview ? L("Vorschau") : L("Fertig"))
+        Text(step == .source ? L("Datei wählen") : step == .columns ? L("Spalten") : step == .preview ? L("Vorschau") : L("Fertig"))
             .wimgStyle(WimgType.title).foregroundStyle(.white)
     }
 
@@ -137,6 +165,66 @@ struct ImportView: View {
         .accessibilityAddTraits(open ? .isSelected : [])
     }
 
+    // MARK: Step 2a: columns of an unknown CSV
+
+    @ViewBuilder private var columnsStep: some View {
+        if let c = columns {
+            Text(L("wimg kennt diese Datei noch nicht. Sag einmal, welche Spalte was ist; beim nächsten Mal erkennt wimg Dateien dieser Bank selbst."))
+                .wimgStyle(WimgType.body).foregroundStyle(Wimg.text2).padding(.horizontal, 4).padding(.top, 4)
+            GroupLabel(text: L("Konto"))
+            TextField(L("z. B. Sparkasse"), text: Binding(
+                get: { columns?.account ?? "" },
+                set: { columns?.account = String($0.prefix(40)) }
+            ))
+            .wimgStyle(WimgType.body).foregroundStyle(Wimg.text)
+            .padding(.horizontal, 16).padding(.vertical, 16)
+            .background(Wimg.card, in: RoundedRectangle(cornerRadius: WimgShape.group, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: WimgShape.group, style: .continuous).stroke(Wimg.line, lineWidth: 1))
+            QuietLine(text: L("Die Umsätze kommen in dieses Konto. Den Namen kannst du später ändern."))
+            GroupLabel(text: L("Spalten"))
+            WimgGroup {
+                columnRow(L("Datum"), \.date, c, allowNone: false)
+                FlatDivider()
+                columnRow(L("Betrag"), \.amount, c, allowNone: false)
+                FlatDivider()
+                columnRow(L("Text"), \.text, c, allowNone: false)
+                FlatDivider()
+                columnRow(L("Name"), \.name, c, allowNone: true)
+            }
+            errorLine
+            primaryButton(L("Weiter"), busy: busy) { applyColumns() }
+                .padding(.top, 20)
+        }
+    }
+
+    /// One role: a menu of every column with its first value (Name can be none).
+    private func columnRow(_ label: String, _ key: WritableKeyPath<Columns, Int>, _ c: Columns, allowNone: Bool) -> some View {
+        Menu {
+            Picker(label, selection: Binding(
+                get: { columns?[keyPath: key] ?? -1 },
+                set: { columns?[keyPath: key] = $0 }
+            )) {
+                if allowNone { Text(L("Keine")).tag(-1) }
+                ForEach(c.cols.columns.indices, id: \.self) { i in
+                    Text(c.describe(i)).tag(i)
+                }
+            }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).wimgStyle(WimgType.rowTitle).foregroundStyle(Wimg.text)
+                    Text(c.describe(c[keyPath: key])).wimgStyle(WimgType.desc).foregroundStyle(Wimg.text2).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Wimg.text2)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: Step 2
 
     @ViewBuilder private var previewStep: some View {
@@ -150,6 +238,7 @@ struct ImportView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(p.name).wimgStyle(WimgType.mono).foregroundStyle(Wimg.text).lineLimit(1).truncationMode(.middle)
                     Text(p.statement ? "\(p.account) · \(L("Kontoauszug")) \(p.format.uppercased())"
+                         : p.format == "custom" ? "\(p.account) · CSV"
                          : src.map { "\($0.name) · \(L($0.account))" } ?? L("Format erkannt"))
                         .wimgStyle(WimgType.desc).foregroundStyle(Wimg.text2)
                 }
@@ -183,6 +272,13 @@ struct ImportView: View {
                 }
                 .frame(minHeight: 60)
                 FlatDivider()
+            }
+            // A CSV read wrong (or with the wrong columns): name them yourself.
+            if !p.statement {
+                Button(L("Stimmt etwas nicht? Spalten selbst zuordnen")) { openColumns(p.name, p.data) }
+                    .wimgStyle(WimgType.body).foregroundStyle(Wimg.accent)
+                    .padding(.top, 16).padding(.horizontal, 4)
+                    .disabled(busy)
             }
             errorLine
             let n = p.rows.count - p.duplicates
@@ -259,7 +355,43 @@ struct ImportView: View {
     // MARK: Actions
 
     private func back() {
-        step = .source; picked = nil; error = nil
+        step = .source; picked = nil; columns = nil; error = nil
+    }
+
+    /// Rows read from a CSV, with what import will skip (same id scheme as the database).
+    private nonisolated static func pickedCSV(_ name: String, _ data: Data) -> Picked? {
+        guard let parsed = try? LibWimg.parseCSV(data), !parsed.transactions.isEmpty else { return nil }
+        let existing = Set(((try? LibWimg.getTransactions()) ?? []).map(\.id))
+        return Picked(name: name, data: data, format: parsed.format, rows: parsed.transactions,
+                      duplicates: parsed.transactions.filter { existing.contains($0.id) }.count, statement: false,
+                      account: parsed.transactions.first?.account ?? "")
+    }
+
+    /// The column step for a CSV wimg can't read by itself (or reads wrong).
+    private func openColumns(_ name: String, _ data: Data) {
+        error = nil; busy = true
+        Task {
+            let cols = await Task.detached { LibWimg.csvColumns(data) }.value
+            busy = false
+            if let cols { columns = Columns(fileName: name, data: data, cols: cols); step = .columns }
+            else { error = L("wimg findet in dieser Datei keine Kopfzeile mit Spaltennamen.") }
+        }
+    }
+
+    private func applyColumns() {
+        guard let c = columns else { return }
+        let account = c.account.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !account.isEmpty else { error = L("Gib dem Konto einen Namen."); return }
+        error = nil; busy = true
+        Task {
+            let p: Picked? = await Task.detached {
+                guard LibWimg.csvSaveMapping(c.data, date: c.date, amount: c.amount, text: c.text, name: c.name, account: account) else { return nil }
+                return Self.pickedCSV(c.fileName, c.data)
+            }.value
+            busy = false
+            if let p { picked = p; step = .preview }
+            else { error = L("Mit diesen Spalten findet wimg keine Umsätze. Prüfe Datum und Betrag.") }
+        }
     }
 
     private func read(_ res: Result<URL, Error>) {
@@ -271,22 +403,22 @@ struct ImportView: View {
             error = L("Import fehlgeschlagen. Es wurde nichts gespeichert."); return
         }
         busy = true
+        let name = url.lastPathComponent
         Task {
-            let p: Picked? = await Task.detached {
+            let (p, cols): (Picked?, CsvColumns?) = await Task.detached {
                 // A statement file (MT940, CAMT) first; anything else is tried as CSV.
                 if let st = LibWimg.parseStatement(data) {
-                    return st.transactions.isEmpty ? nil : Picked(name: url.lastPathComponent, data: data, format: st.format, rows: st.transactions,
-                                                                  duplicates: st.duplicates ?? 0, statement: true, account: st.account ?? "")
+                    return (st.transactions.isEmpty ? nil : Picked(name: name, data: data, format: st.format, rows: st.transactions,
+                                                                   duplicates: st.duplicates ?? 0, statement: true, account: st.account ?? ""), nil)
                 }
-                guard let parsed = try? LibWimg.parseCSV(data), !parsed.transactions.isEmpty else { return nil }
-                // Same id scheme as the database, so this matches what import will skip.
-                let existing = Set(((try? LibWimg.getTransactions()) ?? []).map(\.id))
-                return Picked(name: url.lastPathComponent, data: data, format: parsed.format, rows: parsed.transactions,
-                              duplicates: parsed.transactions.filter { existing.contains($0.id) }.count, statement: false, account: "")
+                if let p = Self.pickedCSV(name, data) { return (p, nil) }
+                // A CSV wimg can't read by itself: the user names the columns.
+                return (nil, LibWimg.csvColumns(data))
             }.value
             busy = false
             if let p { picked = p; step = .preview }
-            else { error = L("wimg erkennt diese Datei nicht. Unterstützt sind Kontoauszüge als MT940 oder CAMT und CSV-Exporte von Comdirect, Trade Republic, Scalable und Revolut.") }
+            else if let cols { columns = Columns(fileName: name, data: data, cols: cols); step = .columns }
+            else { error = L("wimg erkennt diese Datei nicht. Unterstützt sind Kontoauszüge als MT940 oder CAMT und CSV-Dateien mit einer Kopfzeile.") }
         }
     }
 

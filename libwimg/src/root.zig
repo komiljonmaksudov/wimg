@@ -169,7 +169,7 @@ export fn wimg_import_csv(data: [*]const u8, len: u32) ?[*]const u8 {
     };
     defer fba.allocator().free(txn_buf);
 
-    var cursor = parser.ParseCursor{};
+    var cursor = savedCursor(&database, csv_data);
     var result = ImportResult{
         .total_rows = 0,
         .imported = 0,
@@ -230,7 +230,10 @@ export fn wimg_import_csv(data: [*]const u8, len: u32) ?[*]const u8 {
 
     // Auto-create account entry for this bank format (once)
     if (!account_created) {
-        const account_info = accountInfoForFormat(format);
+        const account_info = if (format == .custom)
+            AccountInfo{ .id = cursor.accountSlice(), .name = cursor.accountSlice(), .color = "#4361ee" }
+        else
+            accountInfoForFormat(format);
         database.ensureAccount(account_info.id, account_info.name, account_info.color) catch {};
         account_created = true;
     }
@@ -243,6 +246,139 @@ export fn wimg_import_csv(data: [*]const u8, len: u32) ?[*]const u8 {
     };
 
     return makeLengthPrefixed(json_buf[0..json_len]);
+}
+
+// --- CSV from any bank: columns named once by the user ---
+
+/// The column mapping saved for this file's header line, if the user named
+/// the columns of such a file before (synced setting `csv_map.<hash>`).
+fn savedCursor(database: *Db, data: []const u8) parser.ParseCursor {
+    var cursor = parser.ParseCursor{};
+    const h = parser.findHeader(data) orelse return cursor;
+    var key_buf: [25]u8 = undefined;
+    var val_buf: [256]u8 = undefined;
+    const saved = database.getSetting(parser.headerKey(data, h, &key_buf), &val_buf) orelse return cursor;
+    if (!parser.decodeMapping(saved, &cursor)) return .{};
+    // Same header text, but maybe more or fewer lines above it this time.
+    cursor.mapping.header = h.line;
+    return cursor;
+}
+
+/// The columns of a CSV for the user to name: {"columns":[…],"samples":[[…],…],
+/// "date":i,"amount":i,"text":i,"name":i|-1,"account":"…","saved":bool}. The
+/// indexes are the saved mapping, else a guess. Null ("no header") when wimg
+/// finds no header line followed by dated rows.
+export fn wimg_csv_columns(data: [*]const u8, len: u32) ?[*]const u8 {
+    const bytes = data[0..len];
+    const h = parser.findHeader(bytes) orelse {
+        setError("no header", .{});
+        return null;
+    };
+    var cursor = if (global_db) |*d| savedCursor(d, bytes) else parser.ParseCursor{};
+    const saved = cursor.format == .custom;
+    const m = if (saved) cursor.mapping else parser.guessMapping(bytes, h);
+
+    var out: [16 * 1024]u8 = undefined;
+    var pos: usize = 0;
+    const W = struct {
+        fn raw(o: []u8, p: *usize, s: []const u8) bool {
+            if (p.* + s.len > o.len) return false;
+            @memcpy(o[p.*..][0..s.len], s);
+            p.* += s.len;
+            return true;
+        }
+        /// A cell as a JSON string: trimmed, quotes gone, at most 60 bytes, UTF-8.
+        fn cell(o: []u8, p: *usize, s: []const u8) bool {
+            var t = std.mem.trim(u8, s, " \t\r\"");
+            if (t.len > 60) t = t[0..60];
+            var utf: [128]u8 = undefined;
+            const n = parser.toUtf8(&utf, t);
+            const w = jsonQuoted(o[p.*..], utf[0..n]) orelse return false;
+            p.* += w;
+            return true;
+        }
+        fn row(o: []u8, p: *usize, line: []const u8, sep: u8) bool {
+            var f: [parser.max_cols][]const u8 = undefined;
+            const n = parser.splitFields(line, sep, &f);
+            if (!raw(o, p, "[")) return false;
+            for (f[0..n], 0..) |c, i| {
+                if (i > 0 and !raw(o, p, ",")) return false;
+                if (!cell(o, p, c)) return false;
+            }
+            return raw(o, p, "]");
+        }
+    };
+    const fail = struct {
+        fn f() ?[*]const u8 {
+            setError("wimg_csv_columns: output too long", .{});
+            return null;
+        }
+    }.f;
+    const header_line = std.mem.trimEnd(u8, bytes[h.start..h.end], "\r");
+    const header_clean = if (h.start == 0 and std.mem.startsWith(u8, header_line, "\xef\xbb\xbf")) header_line[3..] else header_line;
+    if (!W.raw(&out, &pos, "{\"columns\":") or !W.row(&out, &pos, header_clean, h.sep)) return fail();
+    if (!W.raw(&out, &pos, ",\"samples\":[")) return fail();
+    var p = if (h.end < bytes.len) h.end + 1 else bytes.len;
+    var rows: usize = 0;
+    while (p < bytes.len and rows < 3) {
+        const start = p;
+        while (p < bytes.len and bytes[p] != '\n') : (p += 1) {}
+        const line = std.mem.trimEnd(u8, bytes[start..p], "\r");
+        if (p < bytes.len) p += 1;
+        if (line.len == 0) continue;
+        if (rows > 0 and !W.raw(&out, &pos, ",")) return fail();
+        if (!W.row(&out, &pos, line, h.sep)) return fail();
+        rows += 1;
+    }
+    const name: i32 = if (m.name == parser.Mapping.none) -1 else m.name;
+    const tail = std.fmt.bufPrint(out[pos..], "],\"date\":{d},\"amount\":{d},\"text\":{d},\"name\":{d},\"saved\":{},\"account\":", .{ m.date, m.amount, m.text, name, saved }) catch return fail();
+    pos += tail.len;
+    const acct = jsonQuoted(out[pos..], cursor.accountSlice()) orelse return fail();
+    pos += acct;
+    if (!W.raw(&out, &pos, "}")) return fail();
+    return makeLengthPrefixed(out[0..pos]);
+}
+
+/// Saves which column is what for files with this CSV's header line (synced,
+/// so other devices know it too). After this, wimg_parse_csv / wimg_import_csv
+/// read such files with it, into the account `account`. name < 0 = none.
+/// 0 ok, -1 error.
+export fn wimg_csv_save_mapping(data: [*]const u8, len: u32, date: i32, amount: i32, text: i32, name: i32, acct_ptr: [*]const u8, acct_len: u32) i32 {
+    var database = global_db orelse {
+        setError("wimg_csv_save_mapping: database not initialized", .{});
+        return -1;
+    };
+    const bytes = data[0..len];
+    const h = parser.findHeader(bytes) orelse {
+        setError("no header", .{});
+        return -1;
+    };
+    const account = std.mem.trim(u8, acct_ptr[0..acct_len], " \t\r\n");
+    const in_range = struct {
+        fn f(v: i32, n: u8) bool {
+            return v >= 0 and v < n;
+        }
+    }.f;
+    if (!in_range(date, h.fields) or !in_range(amount, h.fields) or !in_range(text, h.fields) or (name >= 0 and !in_range(name, h.fields)) or account.len == 0 or account.len > 64) {
+        setError("wimg_csv_save_mapping: bad column or account", .{});
+        return -1;
+    }
+    const m = parser.Mapping{
+        .sep = h.sep,
+        .header = h.line,
+        .date = @intCast(date),
+        .amount = @intCast(amount),
+        .text = @intCast(text),
+        .name = if (name < 0) parser.Mapping.none else @intCast(name),
+    };
+    var val_buf: [256]u8 = undefined;
+    const value = parser.encodeMapping(m, account, &val_buf) orelse return -1;
+    var key_buf: [25]u8 = undefined;
+    database.setSetting(parser.headerKey(bytes, h, &key_buf), value) catch {
+        sqliteError("wimg_csv_save_mapping: save failed", database.handle);
+        return -1;
+    };
+    return 0;
 }
 
 // --- Statement files (MT940, CAMT) ---
@@ -409,7 +545,8 @@ export fn wimg_parse_csv(data: [*]const u8, len: u32) ?[*]const u8 {
     defer fba.allocator().free(txn_buf);
 
     var result: ImportResult = undefined;
-    const format = parser.parseCsv(csv_data, txn_buf, &result);
+    var cursor = if (global_db) |*d| savedCursor(d, csv_data) else parser.ParseCursor{};
+    const format = parser.parseCsvWith(csv_data, &cursor, txn_buf, &result);
 
     // Apply rule-based categorization (preview includes predicted categories)
     if (global_db) |database| {
@@ -3673,7 +3810,8 @@ fn accountInfoForFormat(format: parser.CsvFormat) AccountInfo {
         .trade_republic => .{ .id = "trade_republic", .name = "Trade Republic", .color = "#1a1a2e" },
         .scalable_capital => .{ .id = "scalable_capital", .name = "Scalable Capital", .color = "#6c5ce7" },
         .revolut => .{ .id = "revolut", .name = "Revolut", .color = "#191c1f" },
-        .unknown => .{ .id = "unknown", .name = "Unbekannt", .color = "#4361ee" },
+        .n26 => .{ .id = "n26", .name = "N26", .color = "#36a18b" },
+        .custom, .unknown => .{ .id = "unknown", .name = "Unbekannt", .color = "#4361ee" },
     };
 }
 
@@ -4022,4 +4160,56 @@ test "a statement that came with the TAN answer is imported without asking again
     wimg_free(r2, n2 + 4);
     // The bank was never asked for the statement a second time.
     try std.testing.expect(!TanAnswerBank.asked_statement);
+}
+
+test "CSV from an unknown bank: columns named once, then read and imported with them" {
+    try std.testing.expectEqual(@as(i32, 0), wimg_init(":memory:"));
+    defer wimg_close();
+    const csv = "Konto;Girokonto\n\n" ++
+        "Datum;Text;Empfaenger;Betrag\n" ++
+        "03.12.2026;Strom Dezember;Gruenstrom AG;-54,00\n" ++
+        "01.12.2026;Lohn;Muster GmbH;2.100,00\n";
+    // Unknown: the guess comes back, nothing saved yet.
+    const c1 = wimg_csv_columns(csv.ptr, csv.len) orelse return error.NoColumns;
+    const n1 = std.mem.readInt(u32, c1[0..4], .little);
+    defer wimg_free(c1, n1 + 4);
+    const j1 = c1[4 .. 4 + n1];
+    try std.testing.expect(std.mem.indexOf(u8, j1, "\"columns\":[\"Datum\",\"Text\",\"Empfaenger\",\"Betrag\"]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, j1, "\"date\":0,\"amount\":3,\"text\":1,\"name\":2,\"saved\":false") != null);
+
+    const acct = "Sparkasse";
+    try std.testing.expectEqual(@as(i32, 0), wimg_csv_save_mapping(csv.ptr, csv.len, 0, 3, 1, 2, acct.ptr, acct.len));
+    try std.testing.expectEqual(@as(i32, -1), wimg_csv_save_mapping(csv.ptr, csv.len, 0, 9, 1, 2, acct.ptr, acct.len));
+
+    const r = wimg_import_csv(csv.ptr, csv.len) orelse return error.ImportFailed;
+    const rn = std.mem.readInt(u32, r[0..4], .little);
+    defer wimg_free(r, rn + 4);
+    try std.testing.expect(std.mem.indexOf(u8, r[4 .. 4 + rn], "\"imported\":2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, r[4 .. 4 + rn], "\"custom\"") != null);
+
+    const c2 = wimg_csv_columns(csv.ptr, csv.len) orelse return error.NoColumns;
+    const n2 = std.mem.readInt(u32, c2[0..4], .little);
+    defer wimg_free(c2, n2 + 4);
+    try std.testing.expect(std.mem.indexOf(u8, c2[4 .. 4 + n2], "\"saved\":true,\"account\":\"Sparkasse\"") != null);
+
+    const c = @import("sqlite_c.zig");
+    var stmt: ?*c.sqlite3_stmt = null;
+    try std.testing.expectEqual(c.SQLITE_OK, c.sqlite3_prepare_v2(global_db.?.handle, "SELECT COUNT(*) FROM transactions WHERE account = 'Sparkasse' AND description = 'Gruenstrom AG · Strom Dezember';", -1, &stmt, null));
+    defer _ = c.sqlite3_finalize(stmt.?);
+    try std.testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(stmt.?));
+    try std.testing.expectEqual(@as(i32, 1), c.sqlite3_column_int(stmt.?, 0));
+}
+
+test "a saved CSV mapping still works when the header moves down" {
+    try std.testing.expectEqual(@as(i32, 0), wimg_init(":memory:"));
+    defer wimg_close();
+    const first = "Datum;Text;Betrag\n01.12.2026;Miete;-800,00\n";
+    const later = "Konto;Giro\n\nDatum;Text;Betrag\n02.12.2026;Strom;-50,00\n03.12.2026;Brot;-3,00\n";
+    const acct = "Testbank";
+    try std.testing.expectEqual(@as(i32, 0), wimg_csv_save_mapping(first.ptr, first.len, 0, 2, 1, -1, acct.ptr, acct.len));
+    const r = wimg_import_csv(later.ptr, later.len) orelse return error.ImportFailed;
+    const rn = std.mem.readInt(u32, r[0..4], .little);
+    defer wimg_free(r, rn + 4);
+    try std.testing.expect(std.mem.indexOf(u8, r[4 .. 4 + rn], "\"imported\":2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, r[4 .. 4 + rn], "\"errors\":0") != null);
 }

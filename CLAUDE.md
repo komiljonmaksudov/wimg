@@ -56,7 +56,8 @@ Phases 0–4B + 5.0, 5.1, 5.3, 5.8, 5.9, 5.10, 6.2, 6.5–6.9, 7.0, 7.1, 8.0, 8.
 **done**. The web app (and with it 5.7, 5.7b, 5.11 and web i18n) was removed in
 Nov 2026.
 
-Working: CSV import (Comdirect/TR/Scalable), FinTS fetch, categorization
+Working: CSV import (Comdirect/TR/Scalable/Revolut/N26, any other bank by
+naming its columns once), FinTS fetch, categorization
 (keyword rules + auto-learn), summaries, recurring detection, multi-account,
 undo/redo, real-time sync with E2E encryption, MCP server, data export,
 monthly snapshots, Sparquote (savings rate), pending ("Vorgemerkt")

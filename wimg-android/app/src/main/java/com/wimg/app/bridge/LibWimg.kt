@@ -131,6 +131,17 @@ object LibWimg {
         json.decodeFromString(str)
     }
 
+    /** A CSV wimg has no parser for: its columns, with the saved or guessed mapping. Null without a header line. */
+    fun csvColumns(data: ByteArray): CsvColumns? = lock.withLock {
+        val str = WimgJni.nativeCsvColumns(data) ?: return null
+        json.decodeFromString(str)
+    }
+
+    /** Remember which column is what for files like this one (synced). name = -1: none. */
+    fun csvSaveMapping(data: ByteArray, date: Int, amount: Int, text: Int, name: Int, account: String): Boolean = lock.withLock {
+        WimgJni.nativeCsvSaveMapping(data, date, amount, text, name, account) == 0
+    }
+
     // --- Accounts ---
 
     fun getAccounts(): List<Account> = lock.withLock {
