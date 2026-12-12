@@ -96,5 +96,11 @@ object Changes {
     var version by mutableIntStateOf(0)
         private set
 
-    fun bump() { version++ }
+    /** Told about every bump (Eigenheim sync waits for the burst to end, then goes). */
+    var onBump: (() -> Unit)? = null
+
+    fun bump() {
+        version++
+        onBump?.invoke()
+    }
 }

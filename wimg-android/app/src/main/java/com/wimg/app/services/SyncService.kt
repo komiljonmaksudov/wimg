@@ -4,6 +4,7 @@ package com.wimg.app.services
 import android.content.Context
 import com.wimg.app.bridge.WimgJni
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.*
@@ -41,6 +42,16 @@ object SyncService {
         .build()
 
     private var encryptionKey: ByteArray? = null
+    /** The engine's state for wimg-sync (sync-wimg.db): marks and outbox, per sync key. */
+    private const val STORE = "wimg"
+    private var store: com.wimg.app.services.sync.SqliteSyncStore? = null
+    private val engineLock = kotlinx.coroutines.sync.Mutex()
+
+    private fun forgetStore(context: Context) {
+        store?.close()
+        store = null
+        com.wimg.app.services.sync.SqliteSyncStore.delete(context, STORE)
+    }
     private var webSocket: WebSocket? = null
     private var suppressUntil = 0L
 
@@ -96,13 +107,19 @@ object SyncService {
     fun lastSyncAt(context: Context): Long = context.getSharedPreferences(PREFS, 0).getLong(KEY_LAST_SYNC_AT, 0)
 
     fun enableSync(context: Context): String {
+        // One sync source per install: Eigenheim stops (its vault copy stays).
+        if (EigenheimSync.isOn(context)) EigenheimSync.turnOff(context)
         val key = java.util.UUID.randomUUID().toString()
+        forgetStore(context)
         context.getSharedPreferences(PREFS, 0).edit().putString(KEY_SYNC_KEY, key).remove(KEY_REMOVED).apply()
         encryptionKey = com.wimg.app.bridge.LibWimg.native { WimgJni.nativeDeriveKey(key) }
         return key
     }
 
     fun setSyncKey(context: Context, key: String) {
+        if (EigenheimSync.isOn(context)) EigenheimSync.turnOff(context)
+        // Marks belong to one key: another key starts over.
+        if (getSyncKey(context) != key) forgetStore(context)
         context.getSharedPreferences(PREFS, 0).edit().putString(KEY_SYNC_KEY, key).remove(KEY_REMOVED).apply()
         encryptionKey = com.wimg.app.bridge.LibWimg.native { WimgJni.nativeDeriveKey(key) }
     }
@@ -113,34 +130,28 @@ object SyncService {
             .remove(KEY_LAST_TS)
             .remove(KEY_LAST_SYNC_AT)
             .apply()
+        forgetStore(context)
         encryptionKey = null
         webSocket?.close(1000, null)
         webSocket = null
     }
 
-    private fun getLastTs(context: Context): Long {
-        return context.getSharedPreferences(PREFS, 0).getLong(KEY_LAST_TS, 0)
-    }
-
-    private fun setLastTs(context: Context, ts: Long) {
-        context.getSharedPreferences(PREFS, 0).edit().putLong(KEY_LAST_TS, ts).apply()
-    }
-
     /**
-     * Push then pull. Never throws: a missing network or a server error comes
+     * Merges both ways, then the device row. Never throws: a missing network or a server error comes
      * back as [SyncOutcome.error] instead of crashing the caller.
      */
     suspend fun syncNow(context: Context, onProgress: ((done: Int, total: Int) -> Unit)? = null): SyncOutcome {
         if (getSyncKey(context) == null) return SyncOutcome(0, 0, null)
         return try {
-            val pushed = pushOrThrow(context)
-            val pulled = pullOrThrow(context, onProgress)
+            val first = runOrThrow(context, onProgress)
+            val pushed = first.pushed
+            val pulled = first.pulled
             // Removed by another device (or the key was replaced): stop here.
             if (!withContext(Dispatchers.IO) { touchDevice(context) }) {
                 leaveRemoved(context)
                 return SyncOutcome(pushed, pulled, null, removed = true)
             }
-            pushOrThrow(context) // so the others see this device
+            runOrThrow(context) // so the others see this device
             context.getSharedPreferences(PREFS, 0).edit().putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis()).apply()
             SyncOutcome(pushed, pulled, null)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -151,11 +162,11 @@ object SyncService {
         }
     }
 
-    /** Safe push: returns -1 on failure instead of throwing. */
-    suspend fun push(context: Context): Int = safely { pushOrThrow(context) }
+    /** Safe push + pull: returns -1 on failure instead of throwing. */
+    suspend fun push(context: Context): Int = safely { runOrThrow(context).pushed }
 
-    /** Safe pull: returns -1 on failure instead of throwing. */
-    suspend fun pull(context: Context): Int = safely { pullOrThrow(context) }
+    /** Safe pull (the engine always merges both ways): -1 on failure. */
+    suspend fun pull(context: Context): Int = safely { runOrThrow(context).pulled }
 
     private suspend fun safely(block: suspend () -> Int): Int = try {
         block()
@@ -180,18 +191,25 @@ object SyncService {
         return client.newCall(request).execute().use { it.isSuccessful }
     }
 
-    private suspend fun pushOrThrow(context: Context): Int = withContext(Dispatchers.IO) {
-        val syncKey = getSyncKey(context) ?: return@withContext 0
-        val lastTs = getLastTs(context)
-        val changesJson = com.wimg.app.bridge.LibWimg.native { WimgJni.nativeGetChanges(lastTs) } ?: return@withContext 0
-        val payload = json.decodeFromString<SyncPayload>(changesJson)
-        if (payload.rows.isEmpty()) return@withContext 0
-        if (postRows(syncKey, payload.rows)) {
-            suppressUntil = System.currentTimeMillis() + 2000
-            val maxTs = payload.rows.maxOfOrNull { it.updated_at } ?: lastTs
-            if (maxTs > lastTs) setLastTs(context, maxTs)
-        } else throw IOException("push failed")
-        payload.rows.size
+    /**
+     * One engine run against the server (records ↔ the server's rows, see
+     * sync/WimgServerBackend.kt): local changes merged with what the other
+     * devices sent, then written. Throws on a server or network error.
+     */
+    private suspend fun runOrThrow(context: Context, onProgress: ((Int, Int) -> Unit)? = null): com.wimg.app.services.sync.SyncResult = withContext(Dispatchers.IO) {
+        val syncKey = getSyncKey(context) ?: return@withContext com.wimg.app.services.sync.SyncResult(0, 0)
+        engineLock.withLock {
+            val sealer = com.wimg.app.services.sync.WimgSealer.of(syncKey) ?: throw IOException("no key")
+            val backend = com.wimg.app.services.sync.WimgServerBackend(client, BASE_URL, syncKey, sealer)
+            val st = store ?: com.wimg.app.services.sync.SqliteSyncStore(context.applicationContext, STORE).also { store = it }
+            val engine = com.wimg.app.services.sync.SyncEngine(backend, st, com.wimg.app.services.sync.LibWimgData(context.applicationContext)) {
+                android.util.Log.w("wimg-sync", it)
+            }
+            val r = engine.sync(onPulled = { applied -> onProgress?.invoke(applied, backend.lastCount) })
+            if (r.error != null) throw IOException("sync: ${r.error}")
+            if (r.pushed > 0) suppressUntil = System.currentTimeMillis() + 2000
+            r
+        }
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -255,7 +273,7 @@ object SyncService {
         runCatching {
             val me = deviceId(context)
             com.wimg.app.bridge.LibWimg.getDevices().filter { it.id != me }.forEach { com.wimg.app.bridge.LibWimg.removeDevice(it.id) }
-            pushOrThrow(context)
+            runOrThrow(context)
             val deleted = client.newCall(Request.Builder().url("$BASE_URL/sync/$old").delete().build()).execute().use { it.isSuccessful }
             if (!deleted) return@runCatching false
             val all = com.wimg.app.bridge.LibWimg.native { WimgJni.nativeGetChanges(0) }?.let { json.decodeFromString<SyncPayload>(it).rows }.orEmpty()
@@ -263,56 +281,10 @@ object SyncService {
             webSocket?.close(1000, null)
             webSocket = null
             setSyncKey(context, java.util.UUID.randomUUID().toString())
-            setLastTs(context, 0)
-            pushOrThrow(context)
+            runOrThrow(context)
             context.getSharedPreferences(PREFS, 0).edit().putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis()).apply()
             true
         }.getOrDefault(false)
-    }
-
-    private suspend fun pullOrThrow(context: Context, onProgress: ((Int, Int) -> Unit)? = null): Int = withContext(Dispatchers.IO) {
-        val syncKey = getSyncKey(context) ?: return@withContext 0
-        val lastTs = getLastTs(context)
-        val key = encryptionKey ?: com.wimg.app.bridge.LibWimg.native { WimgJni.nativeDeriveKey(syncKey) }.also { encryptionKey = it } ?: return@withContext 0
-
-        val request = Request.Builder()
-            .url("$BASE_URL/sync/$syncKey?since=$lastTs")
-            .get()
-            .build()
-
-        val response = client.newCall(request).execute()
-        if (!response.isSuccessful) { response.close(); return@withContext 0 }
-
-        val responseBody = response.body?.string() ?: return@withContext 0
-        response.close()
-
-        val payload = json.decodeFromString<SyncPayload>(responseBody)
-        if (payload.rows.isEmpty()) return@withContext 0
-
-        // Decrypt rows
-        // Rows this key can't open are skipped, never applied as they are.
-        val decryptedRows = payload.rows.mapNotNull { row ->
-            val dataStr = row.data.toString().trim('"')
-            com.wimg.app.bridge.LibWimg.native { WimgJni.nativeDecryptField(dataStr, key) }?.let { row.copy(data = json.parseToJsonElement(it)) }
-        }
-
-        // In batches, so a first full pull can show how far it is ("150 von 584 Umsätzen").
-        val txTotal = decryptedRows.count { it.table == "transactions" }
-        var txDone = 0
-        var applied = 0
-        decryptedRows.chunked(if (onProgress == null) Int.MAX_VALUE else 100).forEach { batch ->
-            val batchJson = json.encodeToString(SyncPayload.serializer(), SyncPayload(batch))
-            applied += com.wimg.app.bridge.LibWimg.native { WimgJni.nativeApplyChanges(batchJson) }.coerceAtLeast(0)
-            txDone += batch.count { it.table == "transactions" }
-            onProgress?.invoke(txDone, txTotal)
-        }
-        if (applied > 0) {
-            val maxTs = payload.rows.maxOfOrNull { it.updated_at } ?: lastTs
-            if (maxTs > lastTs) setLastTs(context, maxTs)
-            WidgetDataWriter.writeSummary(context)
-            com.wimg.app.ui.components.Changes.bump()
-        }
-        applied
     }
 
     /** Closes the live connection (app going to the background). */

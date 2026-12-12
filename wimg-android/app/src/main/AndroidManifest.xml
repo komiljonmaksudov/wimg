@@ -9,6 +9,12 @@
     <!-- Only for scanning the sync key's QR code (asked for on that page). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- "Sync with Eigenheim": only shown when Eigenheim is installed (its app space,
+         services/EigenheimSync.kt). The release and a debug build of Eigenheim. -->
+    <queries>
+        <package android:name="com.eigenheim.app" />
+        <package android:name="com.eigenheim.app.dev" />
+    </queries>
 
     <application
         android:name=".WimgApp"

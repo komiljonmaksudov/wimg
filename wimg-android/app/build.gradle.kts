@@ -121,6 +121,9 @@ dependencies {
     // JSON parsing for C ABI results
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
+    // JVM unit tests (Eigenheim sync rules, services/eigenheim)
+    testImplementation("junit:junit:4.13.2")
+
     // OkHttp for sync + FinTS HTTP callback
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 

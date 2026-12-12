@@ -103,6 +103,7 @@ class MainActivity : FragmentActivity() {
         super.onPause()
         BiometricLock.onPause()
         SyncService.disconnectWebSocket()
+        com.wimg.app.services.EigenheimSync.stop()
     }
 
     override fun onResume() {
@@ -118,6 +119,8 @@ class MainActivity : FragmentActivity() {
             kotlinx.coroutines.delay(1_500)
             if (!BiometricLock.isLocked) com.wimg.app.ui.screens.fetchOnOpen(applicationContext)
         }
+        // Eigenheim: sync now and every few minutes while open (off unless chosen).
+        com.wimg.app.services.EigenheimSync.start(this)
         // Pull what other devices changed while we were away, then stay live.
         // Failures stay quiet here (offline is normal); Settings shows the state.
         if (SyncService.isEnabled(this)) {

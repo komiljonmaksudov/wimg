@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Laptop
@@ -74,7 +75,9 @@ import com.wimg.app.bridge.LibWimg
 import com.wimg.app.i18n.L
 import com.wimg.app.i18n.__t
 import com.wimg.app.models.SyncDevice
+import com.wimg.app.services.EigenheimSync
 import com.wimg.app.services.SyncService
+import com.wimg.app.services.sync.EigenheimApp
 import com.wimg.app.ui.components.BandScreen
 import com.wimg.app.ui.components.BandTitle
 import com.wimg.app.ui.components.BarContribution
@@ -149,6 +152,12 @@ fun SettingsSyncScreen(navController: NavController?) {
     var devices by remember { mutableStateOf(LibWimg.ifFree { LibWimg.getDevices() }.orEmpty()) }
     var removing by remember { mutableStateOf<SyncDevice?>(null) }
     var newKeyOpen by remember { mutableStateOf(false) }
+    var switchOpen by remember { mutableStateOf(false) }
+    var eigenheim by remember { mutableStateOf(EigenheimSync.isOn(context)) }
+    if (eigenheim) {
+        EigenheimSyncPage(navController) { eigenheim = false; on = SyncService.isEnabled(context) }
+        return
+    }
     val me = remember(on) { SyncService.deviceId(context) }
     LaunchedEffect(Changes.version, on) { devices = withContext(Dispatchers.IO) { LibWimg.getDevices() } }
 
@@ -184,6 +193,14 @@ fun SettingsSyncScreen(navController: NavController?) {
                     }
                 }
             } }
+            switchOpen -> { {
+                SwitchToEigenheimPanel(onCancel = { switchOpen = false }) {
+                    switchOpen = false
+                    EigenheimSync.turnOn(context)
+                    on = false
+                    eigenheim = true
+                }
+            } }
             newKeyOpen -> { {
                 NewKeyPanel(devices.filter { it.id != me }, onCancel = { newKeyOpen = false }) {
                     newKeyOpen = false
@@ -199,7 +216,7 @@ fun SettingsSyncScreen(navController: NavController?) {
             } }
             else -> null
         },
-        { removing = null; newKeyOpen = false },
+        { removing = null; newKeyOpen = false; switchOpen = false },
         DetailBarSpec(onBack = { navController?.popBackStack() }, actionLabel = null, actionIcon = null, onAction = {}, backLabel = L("Einstellungen")),
     )
 
@@ -215,6 +232,17 @@ fun SettingsSyncScreen(navController: NavController?) {
                 syncNow()
             }
             OutlineButton(L("Ich nutze wimg schon"), Modifier.padding(top = 10.dp).fillMaxWidth()) { navController?.navigate("settings/sync/link") }
+            if (EigenheimSync.installed(context)) {
+                GroupLabel(L("Oder mit Eigenheim"))
+                WimgGroup {
+                    WimgRow(
+                        L("Mit Eigenheim synchronisieren"),
+                        desc = L("Deine Daten liegen in deinem Eigenheim-Tresor und kommen über ihn auf deine anderen Geräte."),
+                        leading = { IconTile(Icons.Outlined.Home, c.text) }, chevron = true,
+                        onClick = { EigenheimSync.turnOn(context); eigenheim = true },
+                    )
+                }
+            }
         }
         return
     }
@@ -271,6 +299,14 @@ fun SettingsSyncScreen(navController: NavController?) {
                 )
             }
             QuietLine(L("Ein Gerät entfernst du, indem du es antippst. Wer den Schlüssel noch kennt, kommt aber wieder rein: dafür gibt es den neuen Schlüssel."))
+            if (EigenheimSync.installed(context)) {
+                WimgGroup {
+                    WimgRow(
+                        L("Stattdessen mit Eigenheim synchronisieren"),
+                        leading = { IconTile(Icons.Outlined.Home, c.text) }, chevron = true, onClick = { switchOpen = true },
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
             Column(Modifier.fillMaxWidth().clip(WimgShape.group).background(c.card).border(1.dp, c.danger.copy(alpha = 0.35f), WimgShape.group)) {
                 WimgRow(L("Sync auf diesem Gerät beenden"), desc = L("Deine Daten bleiben auf diesem Gerät."), onClick = {
@@ -282,6 +318,116 @@ fun SettingsSyncScreen(navController: NavController?) {
             }
             QuietLine(L("Der Server speichert nur verschlüsselte Daten. Ohne den Schlüssel kann niemand sie lesen, auch wimg nicht."), icon = Icons.Outlined.Lock)
         }
+    }
+}
+
+@Composable
+private fun SwitchToEigenheimPanel(onCancel: () -> Unit, onSwitch: () -> Unit) {
+    val c = Wimg.colors
+    BarPanel {
+        Text(L("Zu Eigenheim wechseln?"), style = WimgType.sheetTitle, color = c.text)
+        Text(
+            L("wimg Sync endet auf diesem Gerät. Die Kopie auf dem Sync-Server bleibt, deine anderen Geräte gleichen sich weiter darüber ab. Die Daten dieses Geräts kommen in deinen Eigenheim-Tresor."),
+            style = WimgType.body, color = c.text2, modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlineButton(L("Abbrechen"), Modifier.weight(1f), onCancel)
+            FilledButton(L("Wechseln"), c.accent, c.onAccent, Modifier.weight(1f), onSwitch)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sync with Eigenheim (services/EigenheimSync.kt)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun EigenheimSyncPage(navController: NavController?, onOff: () -> Unit) {
+    val context = LocalContext.current
+    val c = Wimg.colors
+    val scope = rememberCoroutineScope()
+    val pkg = remember { EigenheimApp.withAppSpace(context) ?: EigenheimApp.installed(context) }
+    val status = EigenheimSync.status
+    val lastOk = EigenheimSync.lastOkAt
+    var stopOpen by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        when (res.resultCode) {
+            android.app.Activity.RESULT_OK -> scope.launch { EigenheimSync.syncNow(context, showProgress = true) }
+            EigenheimApp.RESULT_LOCKED -> Dock.error(__t("Eigenheim ist gesperrt"), __t("Entsperre Eigenheim und versuch es dann noch einmal."))
+            else -> Unit // not now: the page keeps offering it
+        }
+    }
+    fun askEigenheim() { if (pkg != null) ask.launch(android.content.Intent(EigenheimApp.ACTION_ASK).setPackage(pkg)) }
+    fun run() {
+        scope.launch {
+            val r = EigenheimSync.syncNow(context, showProgress = true)
+            if (r.error == "ask") askEigenheim()
+        }
+    }
+    // Just turned on (or never got through): go, and ask Eigenheim if it wants a yes.
+    LaunchedEffect(Unit) {
+        EigenheimSync.load(context)
+        if (EigenheimSync.lastOkAt == 0L) run()
+    }
+
+    BarContribution(
+        null,
+        if (stopOpen) { {
+            BarPanel {
+                Text(L("Sync mit Eigenheim beenden?"), style = WimgType.sheetTitle, color = c.text)
+                Text(
+                    L("Die Kopie in deinem Eigenheim-Tresor bleibt, wimg schreibt nur nicht mehr hinein. Deine Daten bleiben auf diesem Gerät."),
+                    style = WimgType.body, color = c.text2, modifier = Modifier.padding(top = 8.dp),
+                )
+                Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlineButton(L("Abbrechen"), Modifier.weight(1f)) { stopOpen = false }
+                    FilledButton(L("Beenden"), c.danger, Color.White, Modifier.weight(1f)) {
+                        stopOpen = false
+                        EigenheimSync.turnOff(context)
+                        onOff()
+                    }
+                }
+            }
+        } } else null,
+        { stopOpen = false },
+        DetailBarSpec(onBack = { navController?.popBackStack() }, actionLabel = null, actionIcon = null, onAction = {}, backLabel = L("Einstellungen")),
+    )
+
+    SettingsPage(L("Synchronisierung"), L("Eigenheim")) {
+        val (line, color) = when (status) {
+            EigenheimSync.Status.Syncing -> L("Gleicht ab…") to c.text2
+            EigenheimSync.Status.NeedsConsent -> L("Eigenheim fragt erst, ob wimg dort Daten ablegen darf.") to c.warn
+            EigenheimSync.Status.Locked -> L("Öffne Eigenheim zum Entsperren. wimg versucht es dann wieder.") to c.warn
+            EigenheimSync.Status.Full -> L("Eigenheim ist voll. Neue Änderungen bleiben auf diesem Gerät, bis wieder Platz ist.") to c.danger
+            EigenheimSync.Status.Refused -> L("Eigenheim kann diese wimg-Version nicht sicher erkennen und lässt sie nicht hinein. Mit dieser Version geht es nicht; wimg Sync geht weiter.") to c.danger
+            EigenheimSync.Status.Failing -> L("Eigenheim antwortet gerade nicht. wimg versucht es gleich wieder.") to c.warn
+            EigenheimSync.Status.NotInstalled -> L("Eigenheim ist auf diesem Telefon nicht installiert.") to c.warn
+            EigenheimSync.Status.TooOld -> L("Diese Eigenheim-Version kann noch keine Daten anderer Apps aufnehmen. Aktualisiere Eigenheim.") to c.warn
+            else -> L("Deine Daten liegen in deinem Eigenheim-Tresor und gleichen sich über ihn mit deinen anderen Geräten ab.") to c.text2
+        }
+        QuietLine(line, color = color, icon = Icons.Outlined.Home)
+        WimgGroup {
+            WimgRow(
+                L("Jetzt abgleichen"),
+                desc = if (lastOk > 0) L("Synchron · %s", agoLabel(lastOk)) else L("Noch nicht synchronisiert"),
+                leading = { IconTile(Icons.Outlined.Refresh, c.text) }, onClick = { run() },
+            )
+            if (status == EigenheimSync.Status.NeedsConsent) {
+                RowDivider()
+                WimgRow(L("In Eigenheim erlauben"), leading = { IconTile(Icons.Outlined.Check, c.text) }, chevron = true, onClick = { askEigenheim() })
+            }
+            if (status == EigenheimSync.Status.Locked && pkg != null) {
+                RowDivider()
+                WimgRow(L("Eigenheim öffnen"), leading = { IconTile(Icons.Outlined.Lock, c.text) }, chevron = true, onClick = {
+                    context.packageManager.getLaunchIntentForPackage(pkg)?.let { context.startActivity(it) }
+                })
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Column(Modifier.fillMaxWidth().clip(WimgShape.group).background(c.card).border(1.dp, c.danger.copy(alpha = 0.35f), WimgShape.group)) {
+            WimgRow(L("Sync mit Eigenheim beenden"), desc = L("Deine Daten bleiben auf diesem Gerät."), onClick = { stopOpen = true })
+        }
+        QuietLine(L("Eigenheim versiegelt jeden Eintrag: nur deine Geräte können ihn lesen. Der wimg-Server ist daran nicht beteiligt."), icon = Icons.Outlined.Lock)
     }
 }
 

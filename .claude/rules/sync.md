@@ -61,6 +61,26 @@ Only manual entries can be deleted. The row is removed locally and
 marker, so an older copy arriving later is ignored. A newer edit of the row
 wins over the marker (LWW as everywhere).
 
+## Backends (Android, 2026-12-12)
+
+On Android the rules live in one engine (`services/sync/SyncEngine.kt`): one
+record per row (`table/id`), a time per field inside the body, local changes
+into an outbox, the feed merged per field and written back, a mark per device.
+A backend is one class with four calls (`put`, `get`, `delete`, `changes`) and
+the flag `encryptsForUs`; one that doesn't encrypt gets wimg's XChaCha20 around
+each body (`SealedBackend`).
+
+- `WimgServerBackend`: wimg-sync. Records go up as the same rows iOS sends
+  (`data` sealed, `updated_at` = newest field), 200 per request. Device list,
+  key check, new key and the WebSocket stay in `SyncService`.
+- `EigenheimBackend`: the Eigenheim app space (Eigenheim seals, wimg doesn't).
+  Offered only when an Eigenheim with the app space is installed; one sync
+  source per install. Skips `sync_devices`. What the contract lacks:
+  `docs/eigenheim-app-space-notes.md`.
+
+Engine state (marks, outbox, what the backend holds) is device-only in
+`sync-<backend>.db`, deleted when that sync is turned off or the key changes.
+
 ## Storage
 
 One SQLite file for all keys: `sync_rows (sync_key, tbl, row_id, data, updated_at)`,

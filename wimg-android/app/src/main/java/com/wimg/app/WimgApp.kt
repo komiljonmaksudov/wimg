@@ -33,6 +33,9 @@ class WimgApp : Application() {
             // Bank calls give libwimg's lock back while they wait on the bank.
             com.wimg.app.bridge.LibWimg.native { WimgJni.nativeSetLockCallbacks(com.wimg.app.bridge.LibWimg.BankLock()) }
             com.wimg.app.services.MonthEndWorker.schedule(this)
+            // Every local change: Eigenheim sync goes ~2 s after the burst (off unless chosen).
+            val app = this
+            com.wimg.app.ui.components.Changes.onBump = { com.wimg.app.services.EigenheimSync.scheduleSoon(app) }
         } catch (e: Exception) {
             initError = e.message
         }

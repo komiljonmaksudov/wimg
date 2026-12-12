@@ -238,10 +238,15 @@ fun SettingsScreen(navController: NavController? = null) {
 
         GroupLabel(L("Synchronisierung"))
         WimgGroup {
-            val on = SyncService.isEnabled(context)
+            val eigenheim = com.wimg.app.services.EigenheimSync.isOn(context)
+            val on = eigenheim || SyncService.isEnabled(context)
             WimgRow(
-                L("wimg Sync"),
-                desc = L("Ende-zu-Ende-verschlüsselt zwischen deinen Geräten, ohne Konto"),
+                if (eigenheim) L("Eigenheim") else L("wimg Sync"),
+                desc = when {
+                    eigenheim && com.wimg.app.services.EigenheimSync.status == com.wimg.app.services.EigenheimSync.Status.Locked -> L("Öffne Eigenheim zum Entsperren")
+                    eigenheim -> L("Deine Daten gleichen sich über deinen Eigenheim-Tresor ab")
+                    else -> L("Ende-zu-Ende-verschlüsselt zwischen deinen Geräten, ohne Konto")
+                },
                 chevron = true, onClick = { navController?.navigate("settings/sync") },
                 trailing = { SyncStatusValue(on) },
             )
@@ -801,6 +806,8 @@ private fun deleteAllData(context: Context) {
         LibWimg.close()
         listOf("wimg.db", "wimg.db-wal", "wimg.db-shm").forEach { File(context.filesDir, it).delete() }
         SyncService.clearSync(context)
+        // The copy in the Eigenheim vault stays; this device stops syncing with it.
+        com.wimg.app.services.EigenheimSync.turnOff(context)
         BackgroundRefresh.cancel(context)
         com.wimg.app.services.PinStore.clearAll(context)
         context.getSharedPreferences("wimg_fints", 0).edit().clear().apply()
