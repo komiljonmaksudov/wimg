@@ -178,7 +178,9 @@ class SyncEngine(
                 }
                 val v = if (pickA) va else vb
                 if (v != null) data[k] = v
-                f[k] = maxOf(ta, tb)
+                // A tie between two values: the pick is newer than both, so every
+                // backend takes it (wimg-sync keeps only a newer row).
+                f[k] = maxOf(ta, tb) + if (ta == tb && va != vb) 1 else 0
             }
             return Body(b.table, b.id, JsonObject(data), f)
         }

@@ -852,8 +852,9 @@ pub const Db = struct {
     }
 
     /// Update category for a transaction by ID (32-byte hex), using prepared statement.
+    /// Moves updated_at: a category set by the rules must reach the other devices too.
     pub fn setCategoryById(self: *Db, id: *const [32]u8, category: Category) DbError!void {
-        const sql = "UPDATE transactions SET category = ?1 WHERE id = ?2;";
+        const sql = "UPDATE transactions SET category = ?1, updated_at = ?3 WHERE id = ?2;";
 
         var stmt: ?*c.sqlite3_stmt = null;
         const rc0 = c.sqlite3_prepare_v2(self.handle, sql, -1, &stmt, null);
@@ -863,6 +864,7 @@ pub const Db = struct {
         const s = stmt.?;
         if (c.sqlite3_bind_int(s, 1, @intCast(@backingInt(category))) != c.SQLITE_OK) return DbError.BindFailed;
         if (c.sqlite3_bind_text(s, 2, id, 32, c.SQLITE_STATIC) != c.SQLITE_OK) return DbError.BindFailed;
+        if (c.sqlite3_bind_int64(s, 3, nowMs()) != c.SQLITE_OK) return DbError.BindFailed;
         if (c.sqlite3_step(s) != c.SQLITE_DONE) return DbError.StepFailed;
     }
 

@@ -382,3 +382,19 @@ class SyncBatchTest {
         assertEquals("5", b.local.field("t1", "amount"))
     }
 }
+
+class SyncTieTest {
+    @Test fun `same time and different value send the pick up newer than both`() {
+        // The Poco on 2026-12-12: rules sorted bookings without moving updated_at,
+        // the server still had category 0 at the same time.
+        val d = Device()
+        val server = Body("transactions", "t1", JsonObject(mapOf("category" to JsonPrimitive(0))), mapOf("category" to 100L))
+        d.vault.put(SyncEngine.key("transactions", "t1"), server.encode())
+        d.local.rows["transactions/t1"] = Row("transactions", "t1", JsonObject(mapOf("category" to JsonPrimitive(2))), 100)
+        assertNull(d.sync().error)
+        val up = Body.decode(d.vault.recs["transactions/t1"]!!.body!!)!!
+        assertEquals("2", up.data["category"]!!.jsonPrimitive.content)
+        assertEquals(101L, up.newest) // a server that keeps only newer rows takes it
+        assertEquals("2", d.local.field("t1", "category"))
+    }
+}

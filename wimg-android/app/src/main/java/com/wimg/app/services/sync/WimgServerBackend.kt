@@ -31,6 +31,8 @@ class WimgServerBackend(
     private val syncKey: String,
     private val sealer: Sealer,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Why a call failed: an HTTP code or an exception class, never the URL (it holds the key). */
+    private val log: (String) -> Unit = {},
 ) : SyncBackend {
     override val encryptsForUs = true
     override val batchSize = 200
@@ -76,14 +78,15 @@ class WimgServerBackend(
         client.newCall(req).execute().use { r ->
             when {
                 // Refused rows or a request too big: the engine sends them one by one, skips the one refused.
-                r.code == 400 || r.code == 413 -> throw SyncError("bad_request")
-                !r.isSuccessful -> throw SyncError("failed")
+                r.code == 400 || r.code == 413 -> { log("HTTP ${r.code}"); throw SyncError("bad_request") }
+                !r.isSuccessful -> { log("HTTP ${r.code}"); throw SyncError("failed") }
                 else -> r.body?.string() ?: throw SyncError("failed")
             }
         }
     } catch (e: SyncError) {
         throw e
     } catch (e: Exception) {
+        log(e.javaClass.simpleName)
         throw SyncError("failed")
     }
 

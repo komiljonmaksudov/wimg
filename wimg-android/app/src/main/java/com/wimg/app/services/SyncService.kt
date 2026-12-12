@@ -200,12 +200,13 @@ object SyncService {
         val syncKey = getSyncKey(context) ?: return@withContext com.wimg.app.services.sync.SyncResult(0, 0)
         engineLock.withLock {
             val sealer = com.wimg.app.services.sync.WimgSealer.of(syncKey) ?: throw IOException("no key")
-            val backend = com.wimg.app.services.sync.WimgServerBackend(client, BASE_URL, syncKey, sealer)
+            val backend = com.wimg.app.services.sync.WimgServerBackend(client, BASE_URL, syncKey, sealer) { android.util.Log.w("wimg-sync", it) }
             val st = store ?: com.wimg.app.services.sync.SqliteSyncStore(context.applicationContext, STORE).also { store = it }
             val engine = com.wimg.app.services.sync.SyncEngine(backend, st, com.wimg.app.services.sync.LibWimgData(context.applicationContext)) {
                 android.util.Log.w("wimg-sync", it)
             }
             val r = engine.sync(onPulled = { applied -> onProgress?.invoke(applied, backend.lastCount) })
+            android.util.Log.i("wimg-sync", "pulled ${r.pulled}, pushed ${r.pushed}${r.error?.let { ", error $it" } ?: ""}")
             if (r.error != null) throw IOException("sync: ${r.error}")
             if (r.pushed > 0) suppressUntil = System.currentTimeMillis() + 2000
             r
