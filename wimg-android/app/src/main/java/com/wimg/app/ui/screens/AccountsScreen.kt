@@ -33,6 +33,8 @@ import com.wimg.app.bridge.LibWimg
 import com.wimg.app.i18n.L
 import com.wimg.app.i18n.__t
 import com.wimg.app.models.Account
+import com.wimg.app.ui.components.PanelButtons
+import com.wimg.app.ui.components.WimgButton
 import com.wimg.app.ui.components.BarContribution
 import com.wimg.app.ui.components.BarPanel
 import com.wimg.app.ui.components.Changes
@@ -87,10 +89,7 @@ internal fun AccountsPanel(selected: String?, onPick: (String?) -> Unit, onDone:
                 }
             }
         }
-        Box(
-            Modifier.padding(top = 14.dp).fillMaxWidth().height(50.dp).pressable(onClick = onDone).clip(CircleShape).background(c.accent),
-            contentAlignment = Alignment.Center,
-        ) { Text(L("Fertig"), style = WimgType.button, color = c.onAccent) }
+        WimgButton(L("Fertig"), Modifier.padding(top = 14.dp).fillMaxWidth(), onClick = onDone)
     }
 }
 
@@ -183,14 +182,7 @@ private fun RenamePanel(account: Account, onCancel: () -> Unit, onSave: (String)
             cursorBrush = SolidColor(c.accent),
             modifier = Modifier.fillMaxWidth().clip(WimgShape.group).background(c.neutralTint).padding(horizontal = 16.dp, vertical = 16.dp),
         )
-        Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f).height(50.dp).pressable(onClick = onCancel).clip(CircleShape).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
-                Text(L("Abbrechen"), style = WimgType.button, color = c.text)
-            }
-            Box(Modifier.weight(1f).height(50.dp).pressable { onSave(name.trim()) }.clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-                Text(L("Speichern"), style = WimgType.button, color = c.onAccent)
-            }
-        }
+        PanelButtons(L("Speichern"), onCancel, { onSave(name.trim()) })
     }
 }
 

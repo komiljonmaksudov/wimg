@@ -388,7 +388,7 @@ fun SearchScreen(selectedAccount: String?, navController: NavController, initial
             panel = if (filtersOpen) {
                 {
                     BarPanel {
-                        Text(L("Schnell filtern"), style = WimgType.label, color = c.text2, modifier = Modifier.padding(bottom = 8.dp))
+                        Text(L("Schnell filtern"), style = WimgType.sheetTitle, color = c.text, modifier = Modifier.padding(bottom = 12.dp))
                         QuickChips(quick) { quick = it; filtersOpen = false }
                     }
                 }
@@ -742,7 +742,7 @@ private fun NoHits(q: String, all: List<Transaction>, onSearch: (String) -> Unit
     }
     val oldest = all.minOfOrNull { it.date }
     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp)) {
-        Text(if (q.isEmpty()) L("Nichts gefunden.") else L("Nichts für „%s“.", q), style = WimgType.section.copy(fontSize = WimgType.section.fontSize * 1.15f), color = c.text)
+        Text(if (q.isEmpty()) L("Keine Treffer") else L("Keine Treffer für „%s“", q), style = WimgType.section, color = c.text)
         val why = listOfNotNull(
             oldest?.let { L("Deine Umsätze reichen bis %s zurück.", monthLabel(it.substring(0, 7)).let { m -> if (m.contains(' ')) m else "$m ${it.substring(0, 4)}" }) },
             if (shorter == null) L("Banken kürzen Namen oft ab: versuch einen Teil des Namens.") else null,

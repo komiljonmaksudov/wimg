@@ -1131,7 +1131,7 @@ fun BarContribution(
     DisposableEffect(owner) { onDispose { BarState.remove(owner) } }
 }
 
-/** Card that floats above the bar for pickers and filters (24 dp corners). */
+/** Card that floats above the bar for pickers, filters and confirms (24 dp corners). */
 @Composable
 fun BarPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val c = Wimg.colors
@@ -1148,6 +1148,74 @@ fun BarPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
             // through to the scrim behind, which closes the panel.
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
+        content = content,
+    )
+}
+
+/**
+ * Round 50 dp button for panels and pages. [Primary] (black) is every "yes"
+ * that keeps things, [Danger] (red) every one that removes or ends something,
+ * [Outline] the way out ("Abbrechen"). [Accent] only for a page's one start
+ * button ("Sync aktivieren").
+ */
+enum class ButtonKind { Primary, Danger, Outline, Accent }
+
+@Composable
+fun WimgButton(label: String, modifier: Modifier = Modifier, kind: ButtonKind = ButtonKind.Primary, onClick: () -> Unit) {
+    val c = Wimg.colors
+    val (bg, fg) = when (kind) {
+        ButtonKind.Primary -> c.ink to c.inkText
+        ButtonKind.Danger -> c.danger to Color.White
+        ButtonKind.Accent -> c.accent to c.onAccent
+        ButtonKind.Outline -> Color.Transparent to c.text
+    }
+    Box(
+        modifier.height(50.dp).pressable(onClick = onClick).clip(CircleShape).background(bg)
+            .then(if (kind == ButtonKind.Outline) Modifier.border(1.dp, c.line, CircleShape) else Modifier)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = WimgType.button, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+}
+
+/** "Abbrechen" and the answer, same width, the answer on the right. */
+@Composable
+fun PanelButtons(confirm: String, onCancel: () -> Unit, onConfirm: () -> Unit, danger: Boolean = false, modifier: Modifier = Modifier) {
+    Row(modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        WimgButton(L("Abbrechen"), Modifier.weight(1f), ButtonKind.Outline, onCancel)
+        WimgButton(confirm, Modifier.weight(1f), if (danger) ButtonKind.Danger else ButtonKind.Primary, onConfirm)
+    }
+}
+
+/**
+ * Every "are you sure": a title, at most two lines of text, optional rows
+ * ([content]) and [PanelButtons]. Only for what can't be undone; what can is
+ * done at once with [Dock.undo].
+ */
+@Composable
+fun ConfirmPanel(
+    title: String,
+    body: String?,
+    confirm: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    danger: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    val c = Wimg.colors
+    BarPanel {
+        Text(title, style = WimgType.sheetTitle, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (body != null) Text(body, style = WimgType.body, color = c.text2, modifier = Modifier.padding(top = 8.dp))
+        content()
+        PanelButtons(confirm, onCancel, onConfirm, danger)
+    }
+}
+
+/** A group whose row removes or ends something: red edge, no arrow. */
+@Composable
+fun DangerGroup(content: @Composable ColumnScope.() -> Unit) {
+    val c = Wimg.colors
+    Column(
+        Modifier.fillMaxWidth().clip(WimgShape.group).background(c.card).border(1.dp, c.danger.copy(alpha = 0.35f), WimgShape.group),
         content = content,
     )
 }

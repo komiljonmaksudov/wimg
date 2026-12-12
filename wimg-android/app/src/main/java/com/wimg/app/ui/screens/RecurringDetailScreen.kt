@@ -39,6 +39,7 @@ import com.wimg.app.bridge.LibWimg
 import com.wimg.app.i18n.L
 import com.wimg.app.models.RecurringPayment
 import com.wimg.app.models.RecurringPattern
+import com.wimg.app.ui.components.PanelButtons
 import com.wimg.app.ui.components.Amount
 import com.wimg.app.ui.components.BandScreen
 import com.wimg.app.ui.components.BarClearance
@@ -373,23 +374,15 @@ private fun EditPatternPanel(p: RecurringPattern, onCancel: () -> Unit, onSave: 
             )
         }
         com.wimg.app.ui.components.QuietLine(L("Vergangene Zahlungen bleiben, wie sie gebucht sind."))
-        Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f).height(50.dp).pressable(onClick = onCancel).clip(CircleShape).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
-                Text(L("Abbrechen"), style = WimgType.button, color = c.text)
-            }
-            Box(
-                Modifier.weight(1f).height(50.dp).pressable {
-                    val cents = fixedText.replace(".", "").replace(',', '.').toDoubleOrNull()?.let { kotlin.math.round(it * 100).toLong() }
-                    val sign = if (p.amount < 0) -1 else 1
-                    onSave(
-                        name.trim().takeIf { it.isNotEmpty() && it != p.merchant },
-                        category.takeIf { it != (p.category) || true },
-                        interval,
-                        if (fixed && cents != null && cents > 0) sign * cents else null,
-                    )
-                }.clip(CircleShape).background(c.ink),
-                contentAlignment = Alignment.Center,
-            ) { Text(L("Sichern"), style = WimgType.button, color = c.inkText) }
-        }
+        PanelButtons(L("Speichern"), onCancel, {
+            val cents = fixedText.replace(".", "").replace(',', '.').toDoubleOrNull()?.let { kotlin.math.round(it * 100).toLong() }
+            val sign = if (p.amount < 0) -1 else 1
+            onSave(
+                name.trim().takeIf { it.isNotEmpty() && it != p.merchant },
+                category.takeIf { it != (p.category) || true },
+                interval,
+                if (fixed && cents != null && cents > 0) sign * cents else null,
+            )
+        })
     }
 }

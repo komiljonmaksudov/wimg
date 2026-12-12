@@ -491,7 +491,6 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
     var moreOpen by remember { mutableStateOf(false) }
     // "Ältere Umsätze holen": signed in with the saved PIN, then the Zeitraum step.
     var older by remember { mutableStateOf(false) }
-    var removeOpen by remember { mutableStateOf(false) }
 
     val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -710,16 +709,15 @@ fun FinTSScreen(navController: NavController? = null, connectionId: String? = nu
     BarContribution(
         chip = null,
         panel = when {
-            removeOpen -> { { RemovePanel(bank?.name ?: "", onCancel = { removeOpen = false }) { connId?.let { removeConnection(context, it) }; removeOpen = false; navController?.popBackStack() } } }
             moreOpen -> { {
                 com.wimg.app.ui.components.BarMenu {
                     com.wimg.app.ui.components.MenuRow(Icons.Outlined.Lock, L("Neu anmelden")) { moreOpen = false; setup = true; step = Step.Login; pin = "" }
-                    com.wimg.app.ui.components.MenuRow(Icons.Outlined.LinkOff, L("Verbindung entfernen"), danger = true) { moreOpen = false; removeOpen = true }
+                    com.wimg.app.ui.components.MenuRow(Icons.Outlined.LinkOff, L("Verbindung entfernen"), danger = true) { moreOpen = false; connId?.let { removeConnection(context, it) }; navController?.popBackStack() }
                 }
             } }
             else -> null
         },
-        onPanelDismiss = { moreOpen = false; removeOpen = false },
+        onPanelDismiss = { moreOpen = false },
         detail = DetailBarSpec(
             onBack = back,
             actionLabel = action?.first,
@@ -1062,28 +1060,6 @@ private fun BankDetail(b: BankInfo, conn: BankConnection, reload: Int, onOlder: 
                 )
             }
             QuietLine(L("PIN und TAN-Gerät bleiben auf diesem Telefon. Sie werden nie synchronisiert."), icon = Icons.Outlined.Lock)
-        }
-    }
-}
-
-@Composable
-private fun RemovePanel(bankName: String, onCancel: () -> Unit, onRemove: () -> Unit) {
-    val c = Wimg.colors
-    BarPanel {
-        Text(L("%s entfernen?", bankName), style = WimgType.sheetTitle, color = c.text)
-        Spacer(Modifier.height(12.dp))
-        WimgGroup {
-            WimgRow(L("Bleibt"), desc = L("Alle Umsätze und Kategorien"), leading = { Icon(Icons.Outlined.Check, contentDescription = null, tint = c.pos, modifier = Modifier.size(22.dp)) })
-            RowDivider()
-            WimgRow(L("Wird entfernt"), desc = L("Kennung, gespeicherte PIN, TAN-Gerät, Hintergrund-Abruf"), leading = { Icon(Icons.Outlined.LinkOff, contentDescription = null, tint = c.danger, modifier = Modifier.size(22.dp)) })
-        }
-        Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f).height(50.dp).pressable(onClick = onCancel).clip(CircleShape).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
-                Text(L("Abbrechen"), style = WimgType.button, color = c.text)
-            }
-            Box(Modifier.weight(1f).height(50.dp).pressable(onClick = onRemove).clip(CircleShape).background(c.danger), contentAlignment = Alignment.Center) {
-                Text(L("Entfernen"), style = WimgType.button, color = Color.White)
-            }
         }
     }
 }

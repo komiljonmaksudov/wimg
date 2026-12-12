@@ -78,6 +78,10 @@ import com.wimg.app.models.SyncDevice
 import com.wimg.app.services.EigenheimSync
 import com.wimg.app.services.SyncService
 import com.wimg.app.services.sync.EigenheimApp
+import com.wimg.app.ui.components.ConfirmPanel
+import com.wimg.app.ui.components.DangerGroup
+import com.wimg.app.ui.components.ButtonKind
+import com.wimg.app.ui.components.WimgButton
 import com.wimg.app.ui.components.BandScreen
 import com.wimg.app.ui.components.BandTitle
 import com.wimg.app.ui.components.BarContribution
@@ -122,21 +126,6 @@ private fun deviceIcon(kind: String) = when (kind) {
     else -> Icons.Outlined.PhoneAndroid
 }
 
-@Composable
-private fun OutlineButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val c = Wimg.colors
-    Box(modifier.height(50.dp).pressable(onClick = onClick).clip(CircleShape).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
-        Text(label, style = WimgType.button, color = c.text)
-    }
-}
-
-@Composable
-private fun FilledButton(label: String, color: Color, textColor: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.height(50.dp).pressable(onClick = onClick).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-        Text(label, style = WimgType.button, color = textColor, maxLines = 1)
-    }
-}
-
 // ---------------------------------------------------------------------------
 // wimg Sync: devices (board 21/05) or the start when sync is off
 // ---------------------------------------------------------------------------
@@ -155,7 +144,11 @@ fun SettingsSyncScreen(navController: NavController?) {
     var switchOpen by remember { mutableStateOf(false) }
     var eigenheim by remember { mutableStateOf(EigenheimSync.isOn(context)) }
     if (eigenheim) {
-        EigenheimSyncPage(navController) { eigenheim = false; on = SyncService.isEnabled(context) }
+        EigenheimSyncPage(navController) {
+            eigenheim = false
+            on = SyncService.isEnabled(context)
+            Dock.undo(__t("Sync mit Eigenheim beendet")) { EigenheimSync.turnOn(context); eigenheim = true }
+        }
         return
     }
     val me = remember(on) { SyncService.deviceId(context) }
@@ -226,18 +219,18 @@ fun SettingsSyncScreen(navController: NavController?) {
                 QuietLine(L("Dieses Gerät ist nicht mehr verknüpft: es wurde entfernt oder der Schlüssel ersetzt. Deine Daten sind noch hier."), color = c.warn, icon = Icons.Outlined.Link)
             }
             QuietLine(L("Deine Umsätze gleichen sich zwischen deinen Geräten ab, Ende-zu-Ende-verschlüsselt. Es gibt kein Konto: ein Schlüssel verbindet deine Geräte."), icon = Icons.Outlined.Key)
-            FilledButton(L("Sync aktivieren"), c.accent, c.onAccent, Modifier.padding(top = 12.dp).fillMaxWidth()) {
+            WimgButton(L("Sync aktivieren"), Modifier.padding(top = 12.dp).fillMaxWidth(), ButtonKind.Accent) {
                 SyncService.enableSync(context)
                 on = true
                 syncNow()
             }
-            OutlineButton(L("Ich nutze wimg schon"), Modifier.padding(top = 10.dp).fillMaxWidth()) { navController?.navigate("settings/sync/link") }
+            WimgButton(L("Ich nutze wimg schon"), Modifier.padding(top = 10.dp).fillMaxWidth(), ButtonKind.Outline) { navController?.navigate("settings/sync/link") }
             if (EigenheimSync.installed(context)) {
                 GroupLabel(L("Oder mit Eigenheim"))
                 WimgGroup {
                     WimgRow(
                         L("Mit Eigenheim synchronisieren"),
-                        desc = L("Deine Daten liegen in deinem Eigenheim-Tresor und kommen über ihn auf deine anderen Geräte."),
+                        desc = L("Über deinen Eigenheim-Tresor statt den wimg-Server"),
                         leading = { IconTile(Icons.Outlined.Home, c.text) }, chevron = true,
                         onClick = { EigenheimSync.turnOn(context); eigenheim = true },
                     )
@@ -302,13 +295,14 @@ fun SettingsSyncScreen(navController: NavController?) {
             if (EigenheimSync.installed(context)) {
                 WimgGroup {
                     WimgRow(
-                        L("Stattdessen mit Eigenheim synchronisieren"),
+                        L("Mit Eigenheim synchronisieren"),
+                        desc = L("Statt über den wimg-Server"),
                         leading = { IconTile(Icons.Outlined.Home, c.text) }, chevron = true, onClick = { switchOpen = true },
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth().clip(WimgShape.group).background(c.card).border(1.dp, c.danger.copy(alpha = 0.35f), WimgShape.group)) {
+            DangerGroup {
                 WimgRow(L("Sync auf diesem Gerät beenden"), desc = L("Deine Daten bleiben auf diesem Gerät."), onClick = {
                     val key = SyncService.getSyncKey(context) ?: return@WimgRow
                     SyncService.clearSync(context)
@@ -322,20 +316,11 @@ fun SettingsSyncScreen(navController: NavController?) {
 }
 
 @Composable
-private fun SwitchToEigenheimPanel(onCancel: () -> Unit, onSwitch: () -> Unit) {
-    val c = Wimg.colors
-    BarPanel {
-        Text(L("Zu Eigenheim wechseln?"), style = WimgType.sheetTitle, color = c.text)
-        Text(
-            L("wimg Sync endet auf diesem Gerät. Die Kopie auf dem Sync-Server bleibt, deine anderen Geräte gleichen sich weiter darüber ab. Die Daten dieses Geräts kommen in deinen Eigenheim-Tresor."),
-            style = WimgType.body, color = c.text2, modifier = Modifier.padding(top = 8.dp),
-        )
-        Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlineButton(L("Abbrechen"), Modifier.weight(1f), onCancel)
-            FilledButton(L("Wechseln"), c.accent, c.onAccent, Modifier.weight(1f), onSwitch)
-        }
-    }
-}
+private fun SwitchToEigenheimPanel(onCancel: () -> Unit, onSwitch: () -> Unit) = ConfirmPanel(
+    L("Zu Eigenheim wechseln?"),
+    L("Dieses Gerät gleicht sich dann über deinen Eigenheim-Tresor ab. Deine anderen Geräte bleiben bei wimg Sync."),
+    L("Wechseln"), onCancel, onSwitch,
+)
 
 // ---------------------------------------------------------------------------
 // Sync with Eigenheim (services/EigenheimSync.kt)
@@ -349,7 +334,6 @@ private fun EigenheimSyncPage(navController: NavController?, onOff: () -> Unit) 
     val pkg = remember { EigenheimApp.withAppSpace(context) ?: EigenheimApp.installed(context) }
     val status = EigenheimSync.status
     val lastOk = EigenheimSync.lastOkAt
-    var stopOpen by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         when (res.resultCode) {
             android.app.Activity.RESULT_OK -> scope.launch { EigenheimSync.syncNow(context, showProgress = true) }
@@ -372,24 +356,8 @@ private fun EigenheimSyncPage(navController: NavController?, onOff: () -> Unit) 
 
     BarContribution(
         null,
-        if (stopOpen) { {
-            BarPanel {
-                Text(L("Sync mit Eigenheim beenden?"), style = WimgType.sheetTitle, color = c.text)
-                Text(
-                    L("Die Kopie in deinem Eigenheim-Tresor bleibt, wimg schreibt nur nicht mehr hinein. Deine Daten bleiben auf diesem Gerät."),
-                    style = WimgType.body, color = c.text2, modifier = Modifier.padding(top = 8.dp),
-                )
-                Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlineButton(L("Abbrechen"), Modifier.weight(1f)) { stopOpen = false }
-                    FilledButton(L("Beenden"), c.danger, Color.White, Modifier.weight(1f)) {
-                        stopOpen = false
-                        EigenheimSync.turnOff(context)
-                        onOff()
-                    }
-                }
-            }
-        } } else null,
-        { stopOpen = false },
+        null,
+        {},
         DetailBarSpec(onBack = { navController?.popBackStack() }, actionLabel = null, actionIcon = null, onAction = {}, backLabel = L("Einstellungen")),
     )
 
@@ -399,11 +367,11 @@ private fun EigenheimSyncPage(navController: NavController?, onOff: () -> Unit) 
             EigenheimSync.Status.NeedsConsent -> L("Eigenheim fragt erst, ob wimg dort Daten ablegen darf.") to c.warn
             EigenheimSync.Status.Locked -> L("Öffne Eigenheim zum Entsperren. wimg versucht es dann wieder.") to c.warn
             EigenheimSync.Status.Full -> L("Eigenheim ist voll. Neue Änderungen bleiben auf diesem Gerät, bis wieder Platz ist.") to c.danger
-            EigenheimSync.Status.Refused -> L("Eigenheim kann diese wimg-Version nicht sicher erkennen und lässt sie nicht hinein. Mit dieser Version geht es nicht; wimg Sync geht weiter.") to c.danger
+            EigenheimSync.Status.Refused -> L("Eigenheim lässt diese wimg-Version nicht hinein.") to c.danger
             EigenheimSync.Status.Failing -> L("Eigenheim antwortet gerade nicht. wimg versucht es gleich wieder.") to c.warn
             EigenheimSync.Status.NotInstalled -> L("Eigenheim ist auf diesem Telefon nicht installiert.") to c.warn
-            EigenheimSync.Status.TooOld -> L("Diese Eigenheim-Version kann noch keine Daten anderer Apps aufnehmen. Aktualisiere Eigenheim.") to c.warn
-            else -> L("Deine Daten liegen in deinem Eigenheim-Tresor und gleichen sich über ihn mit deinen anderen Geräten ab.") to c.text2
+            EigenheimSync.Status.TooOld -> L("Aktualisiere Eigenheim, diese Version nimmt noch keine Daten anderer Apps auf.") to c.warn
+            else -> L("Deine Daten gleichen sich über deinen Eigenheim-Tresor ab.") to c.text2
         }
         QuietLine(line, color = color, icon = Icons.Outlined.Home)
         WimgGroup {
@@ -424,40 +392,34 @@ private fun EigenheimSyncPage(navController: NavController?, onOff: () -> Unit) 
             }
         }
         Spacer(Modifier.height(10.dp))
-        Column(Modifier.fillMaxWidth().clip(WimgShape.group).background(c.card).border(1.dp, c.danger.copy(alpha = 0.35f), WimgShape.group)) {
-            WimgRow(L("Sync mit Eigenheim beenden"), desc = L("Deine Daten bleiben auf diesem Gerät."), onClick = { stopOpen = true })
+        DangerGroup {
+            WimgRow(L("Sync mit Eigenheim beenden"), desc = L("Deine Daten bleiben auf diesem Gerät."), onClick = {
+                EigenheimSync.turnOff(context)
+                onOff()
+            })
         }
-        QuietLine(L("Eigenheim versiegelt jeden Eintrag: nur deine Geräte können ihn lesen. Der wimg-Server ist daran nicht beteiligt."), icon = Icons.Outlined.Lock)
+        QuietLine(L("Eigenheim verschlüsselt jeden Eintrag. Nur deine Geräte können ihn lesen."), icon = Icons.Outlined.Lock)
     }
 }
 
 @Composable
-private fun RemoveDevicePanel(d: SyncDevice, onCancel: () -> Unit, onRemove: () -> Unit) {
-    val c = Wimg.colors
-    BarPanel {
-        Text(L("%s entfernen?", d.name), style = WimgType.sheetTitle, color = c.text)
-        Text(
-            L("Das Gerät synchronisiert danach nicht mehr, seine Daten bleiben darauf. Wer den Schlüssel kennt, kann es wieder verknüpfen: dagegen hilft ein neuer Schlüssel."),
-            style = WimgType.body, color = c.text2, modifier = Modifier.padding(top = 8.dp),
-        )
-        Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlineButton(L("Abbrechen"), Modifier.weight(1f), onCancel)
-            FilledButton(L("Entfernen"), c.danger, Color.White, Modifier.weight(1f), onRemove)
-        }
-    }
-}
+private fun RemoveDevicePanel(d: SyncDevice, onCancel: () -> Unit, onRemove: () -> Unit) = ConfirmPanel(
+    L("%s entfernen?", d.name),
+    L("Es synchronisiert danach nicht mehr, seine Daten bleiben darauf."),
+    L("Entfernen"), onCancel, onRemove, danger = true,
+)
 
 /** "Neuen Schlüssel erstellen?" (board 21/06). */
 @Composable
 private fun NewKeyPanel(others: List<SyncDevice>, onCancel: () -> Unit, onCreate: () -> Unit) {
     val context = LocalContext.current
     val c = Wimg.colors
-    BarPanel {
-        Text(L("Neuen Schlüssel erstellen?"), style = WimgType.sheetTitle, color = c.text)
-        Text(
-            L("Der alte Schlüssel funktioniert danach nicht mehr. Wer ihn kennt, kommt nicht mehr an deine Daten."),
-            style = WimgType.body, color = c.text2, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
-        )
+    ConfirmPanel(
+        L("Neuen Schlüssel erstellen?"),
+        L("Der alte Schlüssel funktioniert danach nicht mehr. Wer ihn kennt, kommt nicht mehr an deine Daten."),
+        L("Erstellen"), onCancel, onCreate,
+    ) {
+        Spacer(Modifier.height(14.dp))
         WimgGroup {
             WimgRow(L("Dieses %s", SyncService.deviceName(context)), desc = L("Bekommt den neuen Schlüssel sofort"), leading = { IconTile(Icons.Outlined.Check, c.pos) })
             if (others.isNotEmpty()) {
@@ -466,10 +428,6 @@ private fun NewKeyPanel(others: List<SyncDevice>, onCancel: () -> Unit, onCreate
             }
         }
         QuietLine(L("Kein Gerät mehr verknüpft? Dann gibt es den Schlüssel nirgends. Deine Daten liegen nur noch verschlüsselt auf wimgs Server und sind ohne Schlüssel nicht lesbar."))
-        Row(Modifier.padding(top = 6.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlineButton(L("Abbrechen"), Modifier.weight(0.8f), onCancel)
-            FilledButton(L("Neuen Schlüssel erstellen"), c.ink, c.inkText, Modifier.weight(1.4f), onCreate)
-        }
     }
 }
 

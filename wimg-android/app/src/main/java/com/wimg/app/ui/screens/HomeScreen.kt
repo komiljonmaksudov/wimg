@@ -631,7 +631,7 @@ internal fun MonthPickerPanel(
     val curMonth = now.get(Calendar.MONTH) + 1
     BarPanel {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(L("Zeitraum"), style = WimgType.button.copy(fontSize = WimgType.button.fontSize * 1.07f), color = c.text, modifier = Modifier.weight(1f))
+            Text(L("Zeitraum"), style = WimgType.sheetTitle, color = c.text, modifier = Modifier.weight(1f))
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = L("Vorheriges Jahr"), tint = c.text,
                 modifier = Modifier.size(36.dp).pressable { shownYear-- }.clip(CircleShape).padding(6.dp),
@@ -909,7 +909,7 @@ internal fun PeriodPanel(
         return
     }
     BarPanel {
-        Text(L("Zeitraum"), style = WimgType.button.copy(fontSize = WimgType.button.fontSize * 1.07f), color = c.text)
+        Text(L("Zeitraum"), style = WimgType.sheetTitle, color = c.text)
         if (periods.isSalary) periods.salary?.let { sal ->
             SalaryCard(sal, Modifier.padding(top = 12.dp)) { choosingPayer = true }
         }

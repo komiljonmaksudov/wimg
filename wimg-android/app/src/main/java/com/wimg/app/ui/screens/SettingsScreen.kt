@@ -86,6 +86,8 @@ import com.wimg.app.i18n.__t
 import com.wimg.app.services.BackgroundRefresh
 import com.wimg.app.services.BiometricLock
 import com.wimg.app.services.SyncService
+import com.wimg.app.ui.components.PanelButtons
+import com.wimg.app.ui.components.DangerGroup
 import com.wimg.app.ui.components.BandScreen
 import com.wimg.app.ui.components.BandTitle
 import com.wimg.app.ui.components.BarClearance
@@ -308,11 +310,9 @@ fun SettingsScreen(navController: NavController? = null) {
             WimgRow(L("Importieren"), desc = L("Kontoauszug oder CSV, auch Revolut"), chevron = true, onClick = { navController?.navigate("import") })
         }
 
-        GroupLabel(L("Danger Zone"), Modifier)
-        Column(
-            Modifier.fillMaxWidth().clip(WimgShape.group).background(c.card).border(1.dp, c.danger.copy(alpha = 0.35f), WimgShape.group),
-        ) {
-            WimgRow(L("Alle Daten löschen"), desc = L("Fragt vorher nach Bestätigung"), chevron = true, onClick = { deleteOpen = true })
+        Spacer(Modifier.height(18.dp))
+        DangerGroup {
+            WimgRow(L("Alle Daten auf diesem Gerät löschen"), onClick = { deleteOpen = true })
         }
 
         // "Zeig's mir": each tour runs the real screens on made-up data (tour/PracticeActivity).
@@ -686,13 +686,9 @@ fun SettingsDataScreen(navController: NavController?) {
                 onClick = { restore.launch(arrayOf("application/json", "text/*", "*/*")) },
             )
         }
-        GroupLabel(L("Löschen"))
-        WimgGroup {
-            WimgRow(
-                L("Alle Daten auf diesem Gerät löschen"), chevron = true,
-                leading = { IconTile(Icons.Outlined.Close, c.danger) },
-                onClick = { deleteOpen = true },
-            )
+        Spacer(Modifier.height(18.dp))
+        DangerGroup {
+            WimgRow(L("Alle Daten auf diesem Gerät löschen"), onClick = { deleteOpen = true })
         }
         QuietLine(L("Die Backup-Datei ist nicht verschlüsselt: bewahre sie auf wie einen Kontoauszug. wimg Sync ist kein Backup: Gelöschtes wird auch auf deinen anderen Geräten gelöscht."))
     }
@@ -922,13 +918,6 @@ private fun RulePanel(r: RuleRow, onCancel: () -> Unit, onDelete: (reset: Boolea
             RowDivider()
             RadioRow(L("Auch zurücksetzen"), L("Die Umsätze sind danach wieder ohne Kategorie."), reset) { reset = true }
         }
-        Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f).height(50.dp).pressable(onClick = onCancel).clip(CircleShape).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
-                Text(L("Abbrechen"), style = WimgType.button, color = c.text)
-            }
-            Box(Modifier.weight(1f).height(50.dp).pressable { onDelete(reset) }.clip(CircleShape).border(1.5.dp, c.danger, CircleShape), contentAlignment = Alignment.Center) {
-                Text(L("Löschen"), style = WimgType.button, color = c.danger)
-            }
-        }
+        PanelButtons(L("Löschen"), onCancel, { onDelete(reset) }, danger = true)
     }
 }

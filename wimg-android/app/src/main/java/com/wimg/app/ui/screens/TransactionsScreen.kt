@@ -65,6 +65,7 @@ import com.wimg.app.i18n.__t
 import com.wimg.app.models.Account
 import com.wimg.app.models.Transaction
 import com.wimg.app.models.WimgCategory
+import com.wimg.app.ui.components.WimgButton
 import com.wimg.app.ui.components.Amount
 import com.wimg.app.ui.components.BandScreen
 import com.wimg.app.ui.components.BarChipSpec
@@ -596,12 +597,10 @@ private fun FilterPanel(
             }
             FilterPage.ACCOUNT -> {}
         }
-        Box(
-            Modifier.padding(top = 14.dp).fillMaxWidth().height(50.dp).pressable(onClick = onDone).clip(CircleShape).background(c.ink),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(if (resultCount == 1) L("1 Umsatz anzeigen") else L("%d Umsätze anzeigen", resultCount), style = WimgType.button, color = c.inkText)
-        }
+        WimgButton(
+            if (resultCount == 1) L("1 Umsatz anzeigen") else L("%d Umsätze anzeigen", resultCount),
+            Modifier.padding(top = 14.dp).fillMaxWidth(), onClick = onDone,
+        )
     }
 }
 

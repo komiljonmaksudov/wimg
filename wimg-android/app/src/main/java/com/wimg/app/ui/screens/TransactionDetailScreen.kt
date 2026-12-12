@@ -1,6 +1,8 @@
 package com.wimg.app.ui.screens
 
 import com.wimg.app.tour.tourTarget
+import com.wimg.app.ui.components.ConfirmPanel
+import com.wimg.app.ui.components.WimgButton
 import com.wimg.app.ui.components.QuietLine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -307,10 +309,7 @@ fun CategoryPanel(current: Int, onApply: (Int) -> Unit) {
                 // A lone last entry ("Unkategorisiert") takes the whole row.
             }
         }
-        Box(
-            Modifier.padding(top = 12.dp).fillMaxWidth().height(50.dp).pressable { onApply(selected) }.clip(CircleShape).background(c.ink),
-            contentAlignment = Alignment.Center,
-        ) { Text(L("Übernehmen"), style = WimgType.button, color = c.inkText) }
+        WimgButton(L("Übernehmen"), Modifier.padding(top = 12.dp).fillMaxWidth()) { onApply(selected) }
     }
 }
 
@@ -324,19 +323,13 @@ private fun MorePanel(onCopy: () -> Unit, onSearch: () -> Unit, onEdit: (() -> U
     }
 }
 
-/** Deleting a manual entry: it's gone on every device, so ask once. */
+/** Deleting a manual entry: it's gone on every device and can't be undone, so ask once. */
 @Composable
-private fun DeletePanel(title: String, onCancel: () -> Unit, onDelete: () -> Unit) {
-    val c = Wimg.colors
-    com.wimg.app.ui.components.BarMenu {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(L("„%s“ löschen?", title), style = WimgType.button, color = c.text, maxLines = 2)
-            Text(L("Auch auf deinen anderen Geräten. Das lässt sich nicht rückgängig machen."), style = WimgType.desc, color = c.text2, modifier = Modifier.padding(top = 4.dp))
-        }
-        com.wimg.app.ui.components.MenuRow(Icons.Outlined.Delete, L("Löschen"), danger = true, onClick = onDelete)
-        com.wimg.app.ui.components.MenuRow(Icons.Outlined.Close, L("Abbrechen"), onClick = onCancel)
-    }
-}
+private fun DeletePanel(title: String, onCancel: () -> Unit, onDelete: () -> Unit) = ConfirmPanel(
+    L("„%s“ löschen?", title),
+    L("Auch auf deinen anderen Geräten. Das lässt sich nicht rückgängig machen."),
+    L("Löschen"), onCancel, onDelete, danger = true,
+)
 
 /** What to search for a booking: its first words, without dates and numbers
  *  (the raw text of a pending card payment ends in "2026-11-14T13:00:26"). */
