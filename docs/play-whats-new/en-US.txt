@@ -1,8 +1,6 @@
-# 1.0.6
-• ING: signing in should work now
-• New: "Show me" in Settings: try sorting all of a merchant's transactions at once, on sample data
-• The first fetch gets 3 months at most banks; you can choose more
-• If your bank answers unexpectedly, "Send report" emails the error codes, without account data
-• New in About wimg: "Write to us"
-• A PIN or login with " or \ reaches the bank correctly
-• Clearer notes when a bank has no FinTS or hasn't approved wimg yet
+# 1.0.7
+• CSV import from N26 and any other bank: name the columns once, wimg remembers them
+• Overview shows your account balance next to what's left until payday
+• New in "Show me": From payday to payday. All tours are also in search and the FAQ
+• No second TAN when the bank sends the transactions right away
+• Categories set by rules now show up on your other devices too
