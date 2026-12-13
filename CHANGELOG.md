@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.0.7 (2026-12-13)
+
+- docs: what's new in 1.0.7
+- feat: tour for the pay period, and tours in search and the FAQ
+- feat: import CSV files from N26 and any other bank
+- fix: every confirmation on Android looks and behaves the same
+- fix: categories set by the rules now reach your other devices
+- feat: Android can sync through Eigenheim instead of wimg Sync
+- refactor: FinTS sign-in helpers move into the reusable FinTS module
+- fix: PIN and TAN copies are wiped from memory after each bank call
+- fix: a bank that sends the statement with the TAN answer no longer asks for a second TAN
+- fix: the website gives the APK's real size (8 MB)
+- fix: bank answers can no longer overflow buffers or drop bookings quietly
+- feat: Übersicht shows the account balance next to what's left until payday
+- feat: the FinTS engine can be used in other Zig projects
+- fix: the Zeig's mir tour speaks the app's language, not the phone's
+- fix: pages stay quick while the bank is fetching
+- docs: ideas folder, first entry: should wimg become a bank?
+
 ## v1.0.6 (2026-12-11)
 
 - fix: Unkategorisiert opens with its list instead of an empty page
