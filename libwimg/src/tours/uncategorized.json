@@ -3,6 +3,7 @@
   "version": 1,
   "title": "Händler auf einmal sortieren",
   "desc": "Eine Kategorie für alle Umsätze eines Händlers, und zurück.",
+  "words": "unkategorisiert sortieren handler kategorie kategorien",
   "start": "home",
   "seconds": 40,
   "steps": [

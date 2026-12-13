@@ -89,7 +89,8 @@ struct HomeView: View {
         BandScreen(title: L("Übersicht")) {
             if data != nil {
                 BandPeriodButton(fraction: selection.ring, text: selection.buttonText(salary: salaryMode),
-                                 label: periodLabel) { showPeriod = true }
+                                 label: periodLabel) { showPeriod = true; TourEvents.emit("period.open") }
+                    .tourTarget("period.button")
             }
             BandButton(systemImage: "plus", label: L("Umsatz von Hand")) { showManual = true }
         } band: {

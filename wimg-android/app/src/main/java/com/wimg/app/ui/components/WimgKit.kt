@@ -1017,6 +1017,8 @@ data class BarChipSpec(
     val contentDescription: String? = null,
     /** Draw a ring instead of text: share of the period still left, [label] inside. */
     val ring: Float? = null,
+    /** "Zeig's mir": the tour target id of this chip. */
+    val tourId: String? = null,
 )
 
 /** Period ring (design board "Zeitraum-Knopf", option A): what's left of the

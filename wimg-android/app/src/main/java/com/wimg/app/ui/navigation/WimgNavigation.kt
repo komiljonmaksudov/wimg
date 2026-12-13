@@ -1,5 +1,6 @@
 package com.wimg.app.ui.navigation
 
+import com.wimg.app.tour.tourTarget
 import androidx.compose.foundation.layout.imePadding
 import com.wimg.app.ui.screens.loadRecurring
 import com.wimg.app.ui.screens.REC_KEY
@@ -372,7 +373,7 @@ private fun WimgMain(afterOnboarding: String?, onArrived: () -> Unit) {
                                 val shown = PLACES.firstOrNull { it.route == (BarState.current.route ?: route) } ?: PLACES.first()
                                 BarChip(label = L(shown.label), icon = shown.icon, unfold = true, active = menuOpen) { BarState.onPanelDismiss(); menuInstant = false; menuOpen = !menuOpen }
                                 BarState.chip?.let { chip ->
-                                    BarChip(label = chip.label, icon = chip.icon, modifier = Modifier.weight(1f, fill = false), active = chip.active && !menuOpen, contentDescription = chip.contentDescription, ring = chip.ring) { menuOpen = false; chip.onClick() }
+                                    BarChip(label = chip.label, icon = chip.icon, modifier = Modifier.weight(1f, fill = false).then(chip.tourId?.let { Modifier.tourTarget(it) } ?: Modifier), active = chip.active && !menuOpen, contentDescription = chip.contentDescription, ring = chip.ring) { menuOpen = false; chip.onClick() }
                                 }
                             }
                             detailBar.actionLabel != null -> {

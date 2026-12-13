@@ -29,6 +29,21 @@ zurückgenommen. Die Kategorie gilt auch für neue Umsätze. Zu finden:
 Wrinkle: the Dock's undo row times out (`WimgMotion.UNDO_COUNTDOWN_MS`). In
 practice it stays until the step is done.
 
+## Second tour: Von Gehalt zu Gehalt (`tours/salary.json`)
+
+The practice data already counts by salary (MUSTER GMBH, 3,250 € on the 27th).
+
+| # | Target | Event |
+|---|---|---|
+| 1 | `period.button` (the ring) | `period.open` |
+| 2 | `period.salary` (Erkanntes Gehalt) | `period.payer.open` (Ändern) |
+| 3 | `period.payers` | `period.salary.chosen` |
+| 4 | `period.mode` | `period.mode.calendar` |
+| 5 | `period.mode` | `period.mode.salary` |
+
+Step 4 shows the point by itself: in December by calendar month, income is
+0 € and the band is in the red, because the salary came on 27 November.
+
 ## Tours are data
 
 `tours/<id>.json`, one per tour, `tours/<id>.android.json` / `.ios.json` when a
@@ -141,6 +156,9 @@ No launch arguments carry the tour id (Eigenheim's Mac lost them in the sandbox)
   introduced the feature (release → tour id map in `tours/index.json`).
 - Einstellungen › "Zeig's mir": the permanent list of all tours, so a tour is
   never only on one release note.
+- Über wimg › Häufige Fragen: the same list on top, filtered by the question search.
+- Suche: every tour is a page result (its title, "Zeig's mir", and the
+  `words` field of the tour JSON), so "gehalt" finds the Gehaltsmonat tour.
 
 ## Order
 

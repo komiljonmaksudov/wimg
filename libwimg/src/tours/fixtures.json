@@ -5,5 +5,8 @@
   { "name": "reset starts over", "tour": "uncategorized", "events": ["nav.uncategorized", "uncat.picker.open", "reset"], "step": 0, "done": false },
   { "name": "skip ends the tour", "tour": "uncategorized", "events": ["nav.uncategorized", "skip"], "step": -1, "done": true },
   { "name": "events after the end change nothing", "tour": "uncategorized", "events": ["nav.uncategorized", "uncat.picker.open", "uncat.sorted", "undo.done", "reset"], "step": 4, "done": true },
-  { "name": "an unknown tour stays at the start", "tour": "nope", "events": ["nav.uncategorized"], "step": 0, "done": false }
+  { "name": "an unknown tour stays at the start", "tour": "nope", "events": ["nav.uncategorized"], "step": 0, "done": false },
+  { "name": "salary: events in order finish the tour", "tour": "salary", "events": ["period.open", "period.payer.open", "period.salary.chosen", "period.mode.calendar", "period.mode.salary"], "step": 5, "done": true },
+  { "name": "salary: switching to salary first doesn't skip the calendar step", "tour": "salary", "events": ["period.open", "period.payer.open", "period.salary.chosen", "period.mode.salary", "period.mode.calendar"], "step": 4, "done": false },
+  { "name": "salary: Fester Tag is not Kalender", "tour": "salary", "events": ["period.open", "period.payer.open", "period.salary.chosen", "period.mode.day"], "step": 3, "done": false }
 ]

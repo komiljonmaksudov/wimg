@@ -6,6 +6,7 @@ const std = @import("std");
 
 pub const tours = [_]struct { id: []const u8, json: []const u8 }{
     .{ .id = "uncategorized", .json = @embedFile("tours/uncategorized.json") },
+    .{ .id = "salary", .json = @embedFile("tours/salary.json") },
 };
 
 const Step = struct { target: []const u8, event: []const u8 };

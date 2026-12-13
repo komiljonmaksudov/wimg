@@ -27,6 +27,8 @@ data class TourDef(
     val id: String,
     val title: String,
     val desc: String = "",
+    /** Extra search words (Suche finds the tour by them). */
+    val words: String = "",
     val seconds: Int = 0,
     val steps: List<TourStepDef>,
     val end: TourEndDef,

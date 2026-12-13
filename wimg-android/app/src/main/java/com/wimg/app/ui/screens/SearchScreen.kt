@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.HelpCenter
 import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
@@ -172,6 +173,9 @@ private fun searchActions(ctx: Context): List<SearchAction> {
     val syncOn = remember { com.wimg.app.services.SyncService.isEnabled(ctx) }
     val lockOn = com.wimg.app.services.BiometricLock.isEnabled
     val on = L("aktiv"); val off = L("aus")
+    val tours by androidx.compose.runtime.produceState(emptyList<com.wimg.app.tour.TourDef>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.wimg.app.tour.tourList() }
+    }
     return listOfNotNull(
         bank?.let { b ->
             SearchAction(
@@ -201,7 +205,14 @@ private fun searchActions(ctx: Context): List<SearchAction> {
         SearchAction(L("Neuigkeiten"), L("Was ist neu, Updates"), O.NewReleases, "neu update version changelog news neuigkeiten", go("about/news")),
         SearchAction(L("Häufige Fragen"), null, O.HelpOutline, "faq fragen hilfe help support haufige", go("about/faq")),
         SearchAction(L("Datenschutz"), null, O.PrivacyTip, "datenschutz privacy daten", go("about/privacy")),
-    )
+    ) + tours.map { t ->
+        // "Zeig's mir": a tour can be found and run again from here.
+        SearchAction(
+            L(t.title), L("Zeig's mir") + if (t.seconds > 0) " · " + L("ca. %d Sekunden", t.seconds) else "",
+            O.HelpCenter, "zeig zeigs tour anleitung hilfe uben ausprobieren show ${t.words}",
+            { _, c -> com.wimg.app.tour.PracticeActivity.start(c, t.id) },
+        )
+    }
 }
 
 /** The typed text as an amount ("49,90", "49.90", "1.234,56"), or null. */

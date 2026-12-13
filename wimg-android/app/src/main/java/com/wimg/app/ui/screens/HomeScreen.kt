@@ -1,5 +1,6 @@
 package com.wimg.app.ui.screens
 
+import com.wimg.app.tour.TourEvents
 import com.wimg.app.tour.tourTarget
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
@@ -216,8 +217,9 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
                 !period.current -> BarChipSpec(com.wimg.app.ui.components.PeriodLabels.short(period), pickerOpen, { if (!pickerOpen) pickingAccount = false; pickerOpen = !pickerOpen })
                 // Same ring as the calendar month: days left until the salary.
                 else -> BarChipSpec(
-                    "$left", pickerOpen, { if (!pickerOpen) pickingAccount = false; pickerOpen = !pickerOpen }, ring = left.toFloat() / period.days.coerceAtLeast(1),
+                    "$left", pickerOpen, { if (!pickerOpen) { pickingAccount = false; TourEvents.emit("period.open") }; pickerOpen = !pickerOpen }, ring = left.toFloat() / period.days.coerceAtLeast(1),
                     contentDescription = if (periods.isSalary) L("Zeitraum: Gehaltsmonat, noch %d Tage", left) else L("Zeitraum: noch %d Tage", left),
+                    tourId = "period.button",
                 )
             }
         } else run {
@@ -226,9 +228,10 @@ fun HomeScreen(selectedAccount: String?, navController: NavController? = null, o
             BarChipSpec(
                 label = if (isCurrent) "$left" else shortMonths[month - 1],
                 active = pickerOpen,
-                onClick = { if (!pickerOpen) pickingAccount = false; pickerOpen = !pickerOpen },
+                onClick = { if (!pickerOpen) { pickingAccount = false; TourEvents.emit("period.open") }; pickerOpen = !pickerOpen },
                 ring = if (isCurrent) left.toFloat() / daysInMonth else 1f,
                 contentDescription = if (isCurrent) L("Zeitraum: %s, noch %d Tage", months[month - 1], left) else L("Zeitraum: %s %d", months[month - 1], year),
+                tourId = if (isCurrent) "period.button" else null,
             )
         },
         panel = if (choosingIncome && periods != null) {
@@ -887,10 +890,13 @@ internal fun PeriodModeRow(periods: com.wimg.app.models.Periods) {
         )
     }
     PanelLabel(L("Monat beginnt"))
-    SegmentRow(listOf(L("Gehalt"), L("Kalender"), L("Fester Tag")), picked) { i ->
-        if (i == picked) return@SegmentRow
-        picked = i
-        scope.launch { com.wimg.app.ui.components.PeriodState.setMode(modes[i], if (modes[i] == "day") (if (periods.day > 1) periods.day else 15) else 0) }
+    Box(Modifier.tourTarget("period.mode")) {
+        SegmentRow(listOf(L("Gehalt"), L("Kalender"), L("Fester Tag")), picked) { i ->
+            if (i == picked) return@SegmentRow
+            picked = i
+            TourEvents.emit("period.mode.${modes[i]}")
+            scope.launch { com.wimg.app.ui.components.PeriodState.setMode(modes[i], if (modes[i] == "day") (if (periods.day > 1) periods.day else 15) else 0) }
+        }
     }
 }
 
@@ -911,7 +917,7 @@ internal fun PeriodPanel(
     BarPanel {
         Text(L("Zeitraum"), style = WimgType.sheetTitle, color = c.text)
         if (periods.isSalary) periods.salary?.let { sal ->
-            SalaryCard(sal, Modifier.padding(top = 12.dp)) { choosingPayer = true }
+            SalaryCard(sal, Modifier.padding(top = 12.dp).tourTarget("period.salary")) { choosingPayer = true; TourEvents.emit("period.payer.open") }
         }
         if (periods.mode == "day") DayStepper(periods)
         Spacer(Modifier.height(10.dp))
@@ -981,7 +987,7 @@ internal fun DayStepper(periods: com.wimg.app.models.Periods) {
 internal fun PayerPanel(periods: com.wimg.app.models.Periods, onDone: () -> Unit) {
     val c = Wimg.colors
     val scope = rememberCoroutineScope()
-    BarPanel {
+    BarPanel(Modifier.tourTarget("period.payers")) {
         Text(L("Welche Einnahme ist dein Gehalt?"), style = WimgType.sheetTitle, color = c.text, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
         if (periods.payers.isEmpty()) Text(L("Noch keine Einnahmen in den letzten Monaten."), style = WimgType.desc, color = c.text2)
         com.wimg.app.ui.components.WimgGroup {
@@ -997,6 +1003,7 @@ internal fun PayerPanel(periods: com.wimg.app.models.Periods, onDone: () -> Unit
                             LibWimg.setPeriodMode("salary")
                         }
                         com.wimg.app.ui.components.Changes.bump()
+                        TourEvents.emit("period.salary.chosen")
                         onDone()
                     }
                 }

@@ -41,6 +41,7 @@ struct PeriodSheet: View {
                         Text(L("Fester Tag")).tag("day")
                     }
                     .pickerStyle(.segmented)
+                    .tourTarget("period.mode")
 
                     if mode == "calendar" {
                         monthGrid
@@ -110,6 +111,7 @@ struct PeriodSheet: View {
     private func setMode(_ m: String) {
         guard m != mode else { return }
         mode = m
+        TourEvents.emit("period.mode." + m)
         let day = m == "day" ? max(periods.data?.day ?? 15, 2) : 0
         Task {
             await Task.detached { try? LibWimg.setPeriodMode(m, day: day) }.value
@@ -218,7 +220,7 @@ struct PeriodSheet: View {
                         .wimgStyle(WimgType.desc).foregroundStyle(Wimg.text2)
                 }
                 Spacer(minLength: 0)
-                Button(L("Ändern")) { path.append(.payer) }
+                Button(L("Ändern")) { path.append(.payer); TourEvents.emit("period.payer.open") }
                     .wimgStyle(WimgType.chip)
                     .foregroundStyle(Wimg.text)
                     .padding(.horizontal, 14).frame(minHeight: 40)
@@ -226,6 +228,7 @@ struct PeriodSheet: View {
             }
             .padding(16)
         }
+        .tourTarget("period.salary")
     }
 
     private func dayStepper(_ p: Periods) -> some View {
@@ -308,6 +311,7 @@ private struct PayerPage: View {
                         }
                     }
                 }
+                .tourTarget("period.payers")
                 .padding(WimgDimens.sheetPadding)
             }
         }
@@ -323,6 +327,7 @@ private struct PayerPage: View {
             }.value
             await periods.reload()
             Changes.bump()
+            TourEvents.emit("period.salary.chosen")
             onDone()
         }
     }

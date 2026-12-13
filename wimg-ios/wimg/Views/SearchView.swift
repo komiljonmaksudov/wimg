@@ -49,6 +49,7 @@ struct SearchView: View {
     @State private var biggest = false
     @State private var recent: [String] = UserDefaults.standard.stringArray(forKey: recentKey) ?? []
     @State private var path = NavigationPath()
+    @State private var tours: [TourDef] = []
 
     private var q: String { query.trimmingCharacters(in: .whitespaces) }
     private var active: Bool { !q.isEmpty || biggest }
@@ -81,7 +82,13 @@ struct SearchView: View {
                          words: "sync gerate schlussel verknupfen devices key wimg") { nav.open(.devices) },
             SearchAction(id: "about", label: L("Über wimg"), sub: nil, icon: "info.circle",
                          words: "uber about version wimg faq fragen hilfe datenschutz privacy") { nav.open(.about) },
-        ]
+        ] + tours.map { t in
+            // "Zeig's mir": a tour can be found and run again from here.
+            SearchAction(id: "tour." + t.id, label: L(t.title),
+                         sub: L("Zeig's mir") + (t.seconds > 0 ? " · " + L("ca. %d Sekunden", t.seconds) : ""),
+                         icon: "questionmark.app",
+                         words: "zeig zeigs tour anleitung hilfe uben ausprobieren show " + (t.words ?? "")) { PracticeSession.shared.start(t.id) }
+        }
     }
 
     private var matchingActions: [SearchAction] { q.isEmpty || biggest ? [] : actions.filter { $0.matches(q) } }
@@ -105,6 +112,7 @@ struct SearchView: View {
         }
         .onChange(of: popToRoot) { path = NavigationPath(); query = ""; biggest = false }
         .task(id: selectedAccount) { await load() }
+        .task { tours = await Task.detached { LibWimg.tourList() }.value }
         .onReceive(NotificationCenter.default.publisher(for: .wimgDataChanged)) { _ in Task { await load() } }
         .task(id: "\(q)|\(biggest)|\(all.count)") { await search() }
     }

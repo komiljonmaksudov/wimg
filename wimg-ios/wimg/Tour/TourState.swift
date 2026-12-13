@@ -18,6 +18,8 @@ struct TourDef: Decodable, Identifiable {
     let id: String
     let title: String
     let desc: String
+    /// Extra search words (Suche finds the tour by them).
+    let words: String?
     let seconds: Int
     let steps: [TourStepDef]
     let end: TourEndDef

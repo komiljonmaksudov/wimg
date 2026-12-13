@@ -570,6 +570,26 @@ fun AboutFaqScreen(navController: NavController?) {
             if (query.isNotEmpty()) Icon(Icons.Outlined.Close, contentDescription = L("Suche leeren"), tint = c.text2, modifier = Modifier.size(20.dp).clickable { query = "" })
         }
         if (q.isNotEmpty()) Text(if (count == 1) L("1 Frage") else L("%d Fragen", count), style = WimgType.desc, color = c.text2, modifier = Modifier.padding(start = 4.dp, top = 12.dp))
+        // "Zeig's mir" here too: try it on made-up data, as often as you like.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val tours by androidx.compose.runtime.produceState(emptyList<com.wimg.app.tour.TourDef>()) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.wimg.app.tour.tourList() }
+        }
+        val shownTours = tours.filter { q.isEmpty() || L(it.title).contains(q, true) || L(it.desc).contains(q, true) || it.words.contains(q, true) }
+        if (shownTours.isNotEmpty()) {
+            GroupLabel(L("Zeig's mir"))
+            com.wimg.app.ui.components.WimgGroup {
+                shownTours.forEachIndexed { i, t ->
+                    if (i > 0) com.wimg.app.ui.components.RowDivider()
+                    com.wimg.app.ui.components.WimgRow(
+                        L(t.title),
+                        desc = L(t.desc) + if (t.seconds > 0) " · " + L("ca. %d Sekunden", t.seconds) else "",
+                        chevron = true,
+                        onClick = { com.wimg.app.tour.PracticeActivity.start(context, t.id) },
+                    )
+                }
+            }
+        }
         groups.forEach { (g, items) ->
             if (q.isEmpty()) GroupLabel(L(g.title))
             Column(Modifier.padding(top = if (q.isEmpty()) 0.dp else 10.dp).fillMaxWidth().clip(WimgShape.group).background(c.card).border(1.dp, c.line, WimgShape.group)) {
@@ -591,7 +611,7 @@ fun AboutFaqScreen(navController: NavController?) {
                 }
             }
         }
-        if (q.isNotEmpty() && count == 0) Text(L("Keine Frage gefunden."), style = WimgType.body, color = c.text2, modifier = Modifier.padding(start = 4.dp, top = 14.dp))
+        if (q.isNotEmpty() && count == 0 && shownTours.isEmpty()) Text(L("Keine Frage gefunden."), style = WimgType.body, color = c.text2, modifier = Modifier.padding(start = 4.dp, top = 14.dp))
         QuietLine(L("Nicht dabei? Unter „Problem melden“ kannst du fragen. Das ist öffentlich auf GitHub, schreib also keine Kontodaten hinein."), icon = Icons.AutoMirrored.Outlined.HelpOutline)
     }
 }

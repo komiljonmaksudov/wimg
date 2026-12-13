@@ -142,6 +142,7 @@ struct AboutFAQView: View {
     ]
     @State private var query = ""
     @State private var open: String?
+    @State private var tours: [TourDef] = []
 
     var body: some View {
         BandScreen(title: L("Häufige Fragen"), pushed: true) {
@@ -152,6 +153,23 @@ struct AboutFAQView: View {
             let groups = Self.faqGroups.map { g in
                 (g.title, g.items.filter { q.isEmpty || L($0.q).localizedCaseInsensitiveContains(q) || L($0.a).localizedCaseInsensitiveContains(q) })
             }.filter { !$0.1.isEmpty }
+            // "Zeig's mir" here too: try it on made-up data, as often as you like.
+            let shownTours = tours.filter {
+                q.isEmpty || L($0.title).localizedCaseInsensitiveContains(q) || L($0.desc).localizedCaseInsensitiveContains(q)
+                    || ($0.words ?? "").localizedCaseInsensitiveContains(q)
+            }
+            if !shownTours.isEmpty {
+                GroupLabel(text: L("Zeig's mir"))
+                WimgGroup {
+                    ForEach(Array(shownTours.enumerated()), id: \.element.id) { i, t in
+                        if i > 0 { RowDivider() }
+                        WimgRow(title: L(t.title),
+                                desc: L(t.desc) + (t.seconds > 0 ? " · " + L("ca. %d Sekunden", t.seconds) : ""),
+                                chevron: true,
+                                action: { PracticeSession.shared.start(t.id) })
+                    }
+                }
+            }
             ForEach(groups, id: \.0) { title, items in
                 if q.isEmpty { GroupLabel(text: L(title)) } else { Spacer().frame(height: 10) }
                 WimgGroup {
@@ -181,12 +199,13 @@ struct AboutFAQView: View {
                     }
                 }
             }
-            if !q.isEmpty && groups.isEmpty {
+            if !q.isEmpty && groups.isEmpty && shownTours.isEmpty {
                 Text(L("Keine Frage gefunden.")).wimgStyle(WimgType.body).foregroundStyle(Wimg.text2).padding(.top, 14)
             }
             QuietLine(text: L("Nicht dabei? Unter „Problem melden“ kannst du fragen. Das ist öffentlich auf GitHub, schreib also keine Kontodaten hinein."),
                       systemImage: "questionmark.circle")
         }
+        .task { tours = await Task.detached { LibWimg.tourList() }.value }
     }
 }
 
